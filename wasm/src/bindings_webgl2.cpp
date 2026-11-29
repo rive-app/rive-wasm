@@ -1739,8 +1739,6 @@ public:
     bool canInkbleed() const { return m_canInkbleed; }
     uint32_t framesInFlight() const { return m_framesInFlight.load(std::memory_order_acquire); }
     void noteFrameQueued() { m_framesInFlight.fetch_add(1, std::memory_order_relaxed); }
-    // How long recent frames took to finish, 0 before the third.
-    float replayMs() const { return m_gpuFrames->replayMs(); }
     // Bumped when a restored context replaces everything resident.
     uint32_t generation() const { return m_generation.load(std::memory_order_acquire); }
 
@@ -1798,10 +1796,9 @@ public:
             // Resizing clears the canvas, which presents at the end of the
             // task, so the frame has to draw in the same one.
             resize(width, height);
-            const double submitted = emscripten_get_now();
             m_renderer->replaySnapshot(*frame, target, clear, color, replayOre);
             dropFrame(std::move(frame));
-            if (m_gpuFrames->fence(m_contextGL, submitted, [surface = ref_rcp(this)] {
+            if (m_gpuFrames->fence(m_contextGL, [surface = ref_rcp(this)] {
                     surface->m_framesInFlight.fetch_sub(1, std::memory_order_release);
                 }))
             {
@@ -1956,10 +1953,9 @@ private:
 class WebGL2WorkerRenderer : public Renderer, public cmd::DeferredSessionAttachment
 {
 public:
-    // How far the page may record ahead of the GPU finishing its frames
-    // before it waits. Frames that overlap on the GPU take longer than a
-    // refresh to finish while still keeping up with it.
-    static constexpr uint32_t kMaxFramesInFlight = 3;
+    // The frame the GPU is drawing and the next. A third draws no more frames
+    // once the GPU is behind, and holds up the page's own.
+    static constexpr uint32_t kMaxFramesInFlight = 2;
 
     WebGL2WorkerRenderer(rcp<ReplaySurface> surface, int width, int height, bool inkbleed) :
         m_surface(std::move(surface)),
@@ -1999,8 +1995,6 @@ public:
     }
 
     bool contextRestored() const { return m_surface->generation() != m_generation; }
-
-    float replayMs() const { return m_surface->replayMs(); }
 
     void resize(int width, int height)
     {
@@ -2877,7 +2871,6 @@ EMSCRIPTEN_BINDINGS(RiveWASM_WebGL2)
         .function("deferredActive", &WebGL2WorkerRenderer::deferredActive)
         .function("acceptsFrame", &WebGL2WorkerRenderer::acceptsFrame)
         .function("contextRestored", &WebGL2WorkerRenderer::contextRestored)
-        .function("replayMs", &WebGL2WorkerRenderer::replayMs)
         .function("surfaceRef", &WebGL2WorkerRenderer::surfaceRef);
     function("makeWorkerRenderer", &makeWorkerRenderer, allow_raw_pointers());
 #endif
