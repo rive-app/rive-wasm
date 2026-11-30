@@ -104,6 +104,14 @@ export interface RelayOptions {
   url: string;
   /** The namespace's ID. */
   namespace: string;
+  /**
+   * @experimental Where a script's `Identity.signIn("rive")` sends the player
+   * to sign in: Rive's authorize URL, `https://api.rive.app/oauth2/v1/auth`
+   * unless this names another, such as UAT's
+   * `https://api.uat.rive.app/oauth2/v1/auth`. The page leaves for it and
+   * comes back with a code the runtime's next hello carries.
+   */
+  signInUrl?: string;
 }
 
 /**
@@ -113,6 +121,7 @@ export interface RelayOptions {
 export const relayOptions = (options: RelayOptions): RelayOptions => ({
   url: String(options.url),
   namespace: String(options.namespace),
+  ...(options.signInUrl ? { signInUrl: String(options.signInUrl) } : {}),
 });
 
 // Whole bytes that fit in a uint32; 0 keeps the runtime's default.

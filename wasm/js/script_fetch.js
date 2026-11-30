@@ -18,14 +18,19 @@
   // or "*" for any host. null allows any host.
   let allowedHosts = null;
   // Whether scripts may fetch() any URL, and where rive-relay: requests go
-  // ("url namespace"), or null without an endpoint.
+  // ("url namespace signInUrl"), or null without an endpoint.
   let generalFetch = false;
   let cloudEndpoint = null;
   // Whether any file has an endpoint of its own, which needs the transport
   // whatever the page's settings.
   let fileCloud = false;
-  // A promise of this origin's device key, {privateKey, jwk}, once asked for.
-  let deviceKey = null;
+  // A promise of this origin's device keys, {privateKey, jwk}, by name, once
+  // asked for: "device", the origin's, and ownKeyName()'s for an endpoint that
+  // forgot it and so has one of its own.
+  let deviceKeys = null;
+  // The making of the last forgotten key's replacement, which the next
+  // signature waits for.
+  let forgetting = Promise.resolve();
 
   let frame = null;
   // The channel offered to the proxy, and the one it accepted.
@@ -638,7 +643,7 @@
       if (cloud) {
         // Made on the first cloud request, so a page whose scripts never use
         // the cloud stores nothing; ready before the challenge comes back.
-        loadDeviceKeyOnce();
+        loadDeviceKeysOnce();
       }
       const refusal = cloud ? null : hostRefusal(url);
       if (refusal) {
@@ -750,58 +755,79 @@
     });
   }
 
-  async function loadDeviceKey() {
+  // This origin's key store, which the caller closes.
+  function openKeyStore() {
     const open = indexedDB.open("rive-cloud", 1);
     open.onupgradeneeded = function () {
       open.result.createObjectStore("keys");
     };
-    const db = await idb(open);
+    return idb(open);
+  }
+
+  // Settles once `write`, a request to store a key, has committed: a key used
+  // before then could be lost to an aborted transaction, and the player with
+  // it.
+  async function keepKey(write) {
+    const transaction = write.transaction;
+    const committed = new Promise(function (resolve, reject) {
+      transaction.oncomplete = resolve;
+      transaction.onabort = function () {
+        reject(transaction.error);
+      };
+    });
+    // The write's own failure is the one reported; this one is then moot.
+    committed.catch(function () {});
+    await idb(write);
+    await committed;
+  }
+
+  async function makeDeviceKey() {
+    const pair = await crypto.subtle.generateKey(
+      { "name": "ECDSA", "namedCurve": "P-256" },
+      false,
+      ["sign"],
+    );
+    const pub = await crypto.subtle.exportKey("jwk", pair.publicKey);
+    return {
+      "privateKey": pair.privateKey,
+      "jwk": JSON.stringify({
+        "kty": "EC",
+        "crv": "P-256",
+        "x": pub["x"],
+        "y": pub["y"],
+      }),
+    };
+  }
+
+  async function loadDeviceKeys() {
+    const db = await openKeyStore();
     try {
       const keys = function (mode) {
         return db.transaction("keys", mode).objectStore("keys");
       };
-      const kept = await idb(keys("readonly").get("device"));
-      if (kept) {
-        return kept;
+      const store = keys("readonly");
+      const names = idb(store.getAllKeys());
+      const values = await idb(store.getAll());
+      const loaded = new Map();
+      (await names).forEach(function (name, i) {
+        loaded.set(name, values[i]);
+      });
+      if (loaded.has("device")) {
+        return loaded;
       }
-      const pair = await crypto.subtle.generateKey(
-        { "name": "ECDSA", "namedCurve": "P-256" },
-        false,
-        ["sign"],
-      );
-      const pub = await crypto.subtle.exportKey("jwk", pair.publicKey);
-      const made = {
-        "privateKey": pair.privateKey,
-        "jwk": JSON.stringify({
-          "kty": "EC",
-          "crv": "P-256",
-          "x": pub["x"],
-          "y": pub["y"],
-        }),
-      };
+      const made = await makeDeviceKey();
       try {
-        // Kept only once the write has committed: a key used before then
-        // could be lost to an aborted transaction, and the player with it.
-        const store = keys("readwrite");
-        const committed = new Promise(function (resolve, reject) {
-          store.transaction.oncomplete = resolve;
-          store.transaction.onabort = function () {
-            reject(store.transaction.error);
-          };
-        });
-        // add()'s own failure is the one reported; this one is then moot.
-        committed.catch(function () {});
-        await idb(store.add(made, "device"));
-        await committed;
-        return made;
+        await keepKey(keys("readwrite").add(made, "device"));
+        loaded.set("device", made);
       } catch (e) {
         // Another tab stored one first, and the first stored is the player.
         const first = await idb(keys("readonly").get("device"));
         if (!first) {
           throw e;
         }
-        return first;
+        loaded.set("device", first);
       }
+      return loaded;
     } finally {
       db.close();
     }
@@ -815,22 +841,50 @@
     return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
   }
 
-  function loadDeviceKeyOnce() {
-    if (!deviceKey) {
-      const loading = loadDeviceKey();
-      deviceKey = loading;
+  function loadDeviceKeysOnce() {
+    if (!deviceKeys) {
+      const loading = loadDeviceKeys();
+      deviceKeys = loading;
       // A failure is tried again at the next hello.
       loading.catch(function () {
-        if (deviceKey === loading) {
-          deviceKey = null;
+        if (deviceKeys === loading) {
+          deviceKeys = null;
         }
       });
     }
-    return deviceKey;
+    return deviceKeys;
   }
 
-  async function sign(message) {
-    const key = await loadDeviceKeyOnce();
+  function ownKeyName(url, namespace) {
+    return "device " + endpointKey(url, namespace);
+  }
+
+  // The key an endpoint's player is: its own once it forgot the origin's,
+  // which every other endpoint on the origin keeps.
+  async function keyFor(url, namespace) {
+    await forgetting;
+    const keys = await loadDeviceKeysOnce();
+    return keys.get(ownKeyName(url, namespace)) || keys.get("device");
+  }
+
+  // Gives the endpoint a new key of its own, for this load and, where the
+  // origin's storage allows, the next.
+  async function replaceOwnKey(url, namespace) {
+    const name = ownKeyName(url, namespace);
+    const made = await makeDeviceKey();
+    (await loadDeviceKeysOnce()).set(name, made);
+    const db = await openKeyStore();
+    try {
+      await keepKey(
+        db.transaction("keys", "readwrite").objectStore("keys").put(made, name),
+      );
+    } finally {
+      db.close();
+    }
+  }
+
+  async function sign(url, namespace, message) {
+    const key = await keyFor(url, namespace);
     // WebCrypto's ECDSA signature is already raw r||s.
     const signature = await crypto.subtle.sign(
       { "name": "ECDSA", "hash": "SHA-256" },
@@ -860,7 +914,13 @@
   // use (a private window, blocked site data) only costs a first call to the
   // engine's first address, which names the home again.
   function homeKey(url, namespace) {
-    return "rive-relay-home " + url + " " + namespace;
+    return "rive-relay-home " + endpointKey(url, namespace);
+  }
+
+  // Names an endpoint, the engine's address and the namespace, in the keys
+  // this page keeps for it.
+  function endpointKey(url, namespace) {
+    return url + " " + namespace;
   }
 
   // Named as a property of window, which Closure knows; the callers catch
@@ -877,7 +937,195 @@
     }
   }
 
+  // Signing in with Rive. A sign-in leaves the page for the authorize URL,
+  // with a PKCE challenge, and comes back with a code; the runtime puts the
+  // code and its verifier in the next hello, so a script never sees either.
+  // The verifier and the state wait in this tab's sessionStorage, which
+  // survives the round trip and no other tab reads.
+
+  const SIGN_IN_KEY = "rive-relay-sign-in";
+  const DEFAULT_SIGN_IN_URL = "https://api.rive.app/oauth2/v1/auth";
+
+  function randomBase64url(bytes) {
+    return base64url(crypto.getRandomValues(new Uint8Array(bytes)));
+  }
+
+  async function sha256Base64url(text) {
+    const digest = await crypto.subtle.digest(
+      "SHA-256",
+      new TextEncoder().encode(text),
+    );
+    return base64url(new Uint8Array(digest));
+  }
+
+  // RFC 7638: the device key's ID, as the engine computes it from the hello.
+  function thumbprint(jwk) {
+    const key = JSON.parse(jwk);
+    return sha256Base64url(
+      JSON.stringify({
+        "crv": key["crv"],
+        "kty": key["kty"],
+        "x": key["x"],
+        "y": key["y"],
+      }),
+    );
+  }
+
+  // Leaves for `signInUrl`, Rive's authorize URL unless the endpoint's
+  // options named another.
+  async function startSignIn(url, namespace, provider, signInUrl) {
+    if (provider !== "rive") {
+      throw new Error("a page signs in only with rive, not " + provider);
+    }
+    const key = await keyFor(url, namespace);
+    const verifier = randomBase64url(32);
+    const state = randomBase64url(24);
+    // The page's address without its query or fragment, where the player
+    // comes back to.
+    const redirectUri = location.origin + location.pathname;
+    const target = new URL(signInUrl || DEFAULT_SIGN_IN_URL);
+    const params = {
+      "response_type": "code",
+      "client_id": "rive-relay",
+      "redirect_uri": redirectUri,
+      "scope": "relay:profile",
+      "state": state,
+      "code_challenge": await sha256Base64url(verifier),
+      "code_challenge_method": "S256",
+      "namespace": namespace,
+      "device": await thumbprint(key["jwk"]),
+    };
+    Object.keys(params).forEach(function (name) {
+      target.searchParams.set(name, params[name]);
+    });
+    window["sessionStorage"].setItem(
+      SIGN_IN_KEY,
+      JSON.stringify({
+        "state": state,
+        "code_verifier": verifier,
+        "redirect_uri": redirectUri,
+        "ns": namespace,
+        "engine_url": url,
+      }),
+    );
+    location.assign(target.href);
+  }
+
+  // What a sign-in this tab started brought back to this load, {url,
+  // namespace, json}, or null: the provider's code, or its refusal, in the
+  // address, under the state this tab kept. Only then are the code and state
+  // taken out of the address bar, so a reload, a bookmark or a shared link
+  // never carries them; a page's own OAuth parameters are left alone.
+  function pickUpSignIn() {
+    if (typeof document === "undefined") {
+      return null;
+    }
+    let params;
+    let kept;
+    try {
+      params = new URLSearchParams(location.search);
+      const state = params.get("state");
+      if (!state || !(params.has("code") || params.has("error"))) {
+        return null;
+      }
+      kept = JSON.parse(window["sessionStorage"].getItem(SIGN_IN_KEY) || "null");
+      if (!kept || kept["state"] !== state) {
+        return null;
+      }
+      window["sessionStorage"].removeItem(SIGN_IN_KEY);
+    } catch (e) {
+      return null;
+    }
+    const code = params.get("code");
+    const error = params.get("error");
+    ["code", "state", "error", "error_description", "error_uri", "iss"].forEach(
+      function (name) {
+        params.delete(name);
+      },
+    );
+    const rest = params.toString();
+    try {
+      history.replaceState(
+        history.state,
+        "",
+        location.pathname + (rest ? "?" + rest : "") + location.hash,
+      );
+    } catch (e) {
+      // The code is single use and spent by the first hello either way.
+    }
+    const credential = code
+      ? {
+          "provider": "rive",
+          "code": code,
+          "code_verifier": kept["code_verifier"],
+          "redirect_uri": kept["redirect_uri"],
+        }
+      : { "provider": "rive", "error": error || "access_denied" };
+    return {
+      url: kept["engine_url"],
+      namespace: kept["ns"],
+      json: JSON.stringify(credential),
+    };
+  }
+
+  // Taken at load, before the page's own code can change the address.
+  let returned = pickUpSignIn();
+
+  function reportSignInFailed(done, why) {
+    const whyString = copyString(why);
+    Module["_riveScriptCloudSignInFailed"](done, whyString[0], whyString[1]);
+    release([whyString[0]]);
+  }
+
+  // The credential a sign-in brought back to this load for this endpoint,
+  // once, or "".
+  function takeCredential(url, namespace) {
+    if (!returned || returned.url !== url || returned.namespace !== namespace) {
+      return "";
+    }
+    const json = returned.json;
+    returned = null;
+    return json;
+  }
+
+  // The authorize URL an endpoint's options name, or "" for Rive's.
+  function signInUrlOf(options) {
+    return options && options["signInUrl"] ? String(options["signInUrl"]) : "";
+  }
+
+  // What the runtime is told of an endpoint: its address and namespace, the
+  // home saved for it, what a sign-in brought back for it, and its authorize
+  // URL.
+  function endpointStrings(url, namespace, options) {
+    return [
+      url,
+      namespace,
+      url ? savedHome(url, namespace) : "",
+      takeCredential(url, namespace),
+      signInUrlOf(options),
+    ];
+  }
+
   Module["scriptCloud"] = {
+    // `done` is the runtime's handle for the sign-in request; it hears only
+    // of a failure, since on success the page leaves.
+    "signIn": function (done, url, namespace, provider, signInUrl) {
+      startSignIn(url, namespace, provider, signInUrl).catch(function (e) {
+        reportSignInFailed(done, String((e && e.message) || e));
+      });
+    },
+    // The endpoint's next hello signs with a key of its own, and so is a new
+    // player. The origin's key stays for every other endpoint, whose players
+    // it is. Another tab of this origin keeps the old key until it reloads.
+    "forgetDevice": function (url, namespace) {
+      forgetting = forgetting
+        .then(function () {
+          return replaceOwnKey(url, namespace);
+        })
+        .catch(function (e) {
+          console.warn("Rive Relay: the new device key could not be kept: " + e);
+        });
+    },
     // The runtime follows a home only inside the engine address's zone, and
     // takes this saved one back on the same terms.
     "homeChanged": function (url, namespace, home) {
@@ -888,8 +1136,8 @@
       }
     },
     // `done` is the runtime's handle for the hello waiting on this signature.
-    "sign": function (done, message) {
-      sign(message).then(
+    "sign": function (done, url, namespace, message) {
+      sign(url, namespace, message).then(
         function (signed) {
           reportSigned(done, signed[0], signed[1]);
         },
@@ -926,7 +1174,7 @@
     const url = String(options["url"]);
     const namespace = String(options["namespace"]);
     const id = withStrings(
-      [url, namespace, savedHome(url, namespace)],
+      endpointStrings(url, namespace, options),
       Module["_riveScriptCloudAdd"],
     );
     const refused = Module["_riveScriptCloudRefusal"]();
@@ -935,18 +1183,20 @@
     return { "id": id >>> 0, "refused": refused ? UTF8ToString(refused) : null };
   };
 
-  // {url, namespace}, or null to turn rive-relay: off. Returns why the
+  // {url, namespace, signInUrl}, or null to turn rive-relay: off. Returns why the
   // runtime refused them, or null.
   Module["configureScriptCloud"] = function (options) {
     const url = options ? String(options["url"]) : "";
     const namespace = options ? String(options["namespace"]) : "";
-    const endpoint = options ? url + " " + namespace : null;
+    const endpoint = options
+      ? endpointKey(url, namespace) + " " + signInUrlOf(options)
+      : null;
     if (endpoint === cloudEndpoint) {
       // Naming the same endpoint again would only drop the player's token.
       return null;
     }
     const refused = withStrings(
-      [url, namespace, url ? savedHome(url, namespace) : ""],
+      endpointStrings(url, namespace, options),
       Module["_riveScriptCloudSet"],
     );
     cloudEndpoint = refused ? null : endpoint;

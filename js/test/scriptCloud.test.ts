@@ -39,6 +39,21 @@ describe("RuntimeLoader.setRelay without script networking", () => {
     expect(rive.RuntimeLoader.getRelay()!.namespace).toBe("ns_play");
   });
 
+  test("keeps where sign-ins go, as a string, only when named", () => {
+    rive.RuntimeLoader.setRelay({
+      url: "https://relay.uat.rive.app",
+      namespace: "ns_play",
+      signInUrl: "https://api.uat.rive.app/oauth2/v1/auth",
+    });
+    expect(rive.RuntimeLoader.getRelay()).toEqual({
+      url: "https://relay.uat.rive.app",
+      namespace: "ns_play",
+      signInUrl: "https://api.uat.rive.app/oauth2/v1/auth",
+    });
+    rive.RuntimeLoader.setRelay({ url: "https://relay.rive.app", namespace: "ns" });
+    expect(rive.RuntimeLoader.getRelay()).not.toHaveProperty("signInUrl");
+  });
+
   test("warns once, even after the script fetch warning", async () => {
     rive.RuntimeLoader.setScriptFetch(true);
     rive.RuntimeLoader.setRelay({ url: "https://relay.rive.app", namespace: "ns" });

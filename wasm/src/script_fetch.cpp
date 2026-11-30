@@ -45,14 +45,14 @@ EM_JS(void, rive_script_fetch_abort, (uint32_t id), {
     }
 });
 
-// Signs with the page's device key, which answers riveScriptCloudSigned
-// exactly once with `done`.
-EM_JS(int, rive_script_cloud_sign, (void* done, const char* message), {
+// Signs with the page's device key for this endpoint, which answers
+// riveScriptCloudSigned exactly once with `done`.
+EM_JS(int, rive_script_cloud_sign, (void* done, const char* baseUrl, const char* namespaceId, const char* message), {
     var bridge = Module["scriptCloud"];
     if (!bridge) {
         return 0;
     }
-    bridge["sign"](done, UTF8ToString(message));
+    bridge["sign"](done, UTF8ToString(baseUrl), UTF8ToString(namespaceId), UTF8ToString(message));
     return 1;
 });
 
@@ -65,6 +65,28 @@ EM_JS(void, rive_script_cloud_home, (const char* baseUrl, const char* namespaceI
     }
 });
 
+// Starts signing in: the page keeps its PKCE verifier and state, then leaves
+// for the provider's authorize URL (Rive's when `signInUrl` is empty). `done`
+// hears only of a failure, through riveScriptCloudSignInFailed; on success
+// the page is gone. 0 where this thread has no page (a worker).
+EM_JS(int, rive_script_cloud_sign_in, (void* done, const char* baseUrl, const char* namespaceId, const char* provider, const char* signInUrl), {
+    var bridge = Module["scriptCloud"];
+    if (!bridge || typeof document === "undefined") {
+        return 0;
+    }
+    bridge["signIn"](done, UTF8ToString(baseUrl), UTF8ToString(namespaceId), UTF8ToString(provider), UTF8ToString(signInUrl));
+    return 1;
+});
+
+// Forgets the page's device key for this endpoint: its next hello signs with
+// a new one, and so is a new player.
+EM_JS(void, rive_script_cloud_forget_device, (const char* baseUrl, const char* namespaceId), {
+    var bridge = Module["scriptCloud"];
+    if (bridge && typeof document !== "undefined") {
+        bridge["forgetDevice"](UTF8ToString(baseUrl), UTF8ToString(namespaceId));
+    }
+});
+
 EM_JS(void, rive_script_fetch_resume, (uint32_t id), {
     var bridge = Module["scriptFetch"];
     if (bridge) {
@@ -72,16 +94,6 @@ EM_JS(void, rive_script_fetch_resume, (uint32_t id), {
     }
 });
 // clang-format on
-
-void signWithPageKey(const std::string& message, CloudEndpoint::HelloSigned done)
-{
-    auto* waiting = new CloudEndpoint::HelloSigned(std::move(done));
-    if (!rive_script_cloud_sign(waiting, message.c_str()))
-    {
-        std::unique_ptr<CloudEndpoint::HelloSigned> owned(waiting);
-        (*owned)(false, "", "");
-    }
-}
 
 class WebProvider : public Provider
 {
@@ -217,23 +229,71 @@ EXPORT void riveScriptFetchSetLimits(uint32_t maxResponseBytes,
 }
 
 // An endpoint at `baseUrl` that signs with the page's device key, starting at
-// `homeUrl`, the home the page kept from an earlier load, and keeping the next.
-static CloudEndpoint pageEndpoint(const char* baseUrl, const char* namespaceId, const char* homeUrl)
+// `homeUrl`, the home the page kept from an earlier load, and keeping the next;
+// with `credential`, what a sign-in brought back to this load, and sending
+// sign-ins to `signInUrl`. Null strings are empty: the page could not copy
+// them.
+static CloudEndpoint pageEndpoint(const char* baseUrl,
+                                  const char* namespaceId,
+                                  const char* homeUrl,
+                                  const char* credential,
+                                  const char* signInUrl)
 {
     CloudEndpoint endpoint;
     endpoint.baseUrl = baseUrl;
     endpoint.namespaceId = namespaceId;
     if (!endpoint.baseUrl.empty())
     {
-        endpoint.signHello = signWithPageKey;
+        endpoint.signHello = [base = endpoint.baseUrl,
+                              ns = endpoint.namespaceId](const std::string& message,
+                                                         CloudEndpoint::HelloSigned done) {
+            auto* waiting = new CloudEndpoint::HelloSigned(std::move(done));
+            if (!rive_script_cloud_sign(waiting, base.c_str(), ns.c_str(), message.c_str()))
+            {
+                std::unique_ptr<CloudEndpoint::HelloSigned> owned(waiting);
+                (*owned)(false, "", "");
+            }
+        };
         // Null when the page could not copy its kept home: none, then.
         endpoint.homeUrl = homeUrl ? homeUrl : "";
         endpoint.homeChanged = [base = endpoint.baseUrl,
                                 ns = endpoint.namespaceId](const std::string& url) {
             rive_script_cloud_home(base.c_str(), ns.c_str(), url.c_str());
         };
+        endpoint.credential = credential ? credential : "";
+        // A redirect to the provider and back, so a sign-in reaches its hello
+        // on the page's next load, with `credential`.
+        endpoint.startSignIn = [base = endpoint.baseUrl,
+                                ns = endpoint.namespaceId,
+                                to = std::string(signInUrl ? signInUrl : "")](
+                                   const std::string& provider,
+                                   CloudEndpoint::SignInDone done) {
+            auto* waiting = new CloudEndpoint::SignInDone(std::move(done));
+            if (!rive_script_cloud_sign_in(waiting,
+                                           base.c_str(),
+                                           ns.c_str(),
+                                           provider.c_str(),
+                                           to.c_str()))
+            {
+                std::unique_ptr<CloudEndpoint::SignInDone> owned(waiting);
+                (*owned)(false, "on the web, only scripts on the page's main thread can sign in");
+            }
+        };
+        endpoint.forgetDevice = [base = endpoint.baseUrl, ns = endpoint.namespaceId]() {
+            rive_script_cloud_forget_device(base.c_str(), ns.c_str());
+        };
     }
     return endpoint;
+}
+
+// A sign-in the page could not start (no storage, no crypto, an unknown
+// provider), with why. The page is still here, so its script hears.
+EXPORT void riveScriptCloudSignInFailed(CloudEndpoint::SignInDone* waiting,
+                                        const char* why,
+                                        uint32_t whyLength)
+{
+    std::unique_ptr<CloudEndpoint::SignInDone> done(waiting);
+    (*done)(false, why ? std::string(why, whyLength) : "the sign-in could not start");
 }
 
 // Where rive-relay: requests go; an empty address turns them off. Null when
@@ -241,11 +301,14 @@ static CloudEndpoint pageEndpoint(const char* baseUrl, const char* namespaceId, 
 // call.
 EXPORT const char* riveScriptCloudSet(const char* baseUrl,
                                       const char* namespaceId,
-                                      const char* homeUrl)
+                                      const char* homeUrl,
+                                      const char* credential,
+                                      const char* signInUrl)
 {
     static std::string s_refusal;
     s_refusal.clear();
-    return setCloudEndpoint(pageEndpoint(baseUrl, namespaceId, homeUrl), &s_refusal)
+    return setCloudEndpoint(pageEndpoint(baseUrl, namespaceId, homeUrl, credential, signInUrl),
+                            &s_refusal)
                ? nullptr
                : s_refusal.c_str();
 }
@@ -255,10 +318,14 @@ EXPORT const char* riveScriptCloudSet(const char* baseUrl,
 static std::string s_addRefusal;
 EXPORT uint32_t riveScriptCloudAdd(const char* baseUrl,
                                    const char* namespaceId,
-                                   const char* homeUrl)
+                                   const char* homeUrl,
+                                   const char* credential,
+                                   const char* signInUrl)
 {
     s_addRefusal.clear();
-    return (uint32_t)addCloudEndpoint(pageEndpoint(baseUrl, namespaceId, homeUrl), &s_addRefusal);
+    return (uint32_t)addCloudEndpoint(
+        pageEndpoint(baseUrl, namespaceId, homeUrl, credential, signInUrl),
+        &s_addRefusal);
 }
 
 EXPORT const char* riveScriptCloudRefusal()

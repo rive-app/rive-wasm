@@ -119,7 +119,7 @@ export interface RiveCanvas {
    * refused the options, or null.
    */
   configureScriptCloud?(
-    options: { url: string; namespace: string } | null,
+    options: { url: string; namespace: string; signInUrl?: string } | null,
   ): string | null;
 
   /**
@@ -128,7 +128,11 @@ export interface RiveCanvas {
    * says why. Only in builds with script networking. Use the `relay` option
    * on RiveFile or Rive.
    */
-  addScriptCloud?(options: { url: string; namespace: string }): {
+  addScriptCloud?(options: {
+    url: string;
+    namespace: string;
+    signInUrl?: string;
+  }): {
     id: number;
     refused: string | null;
   };
