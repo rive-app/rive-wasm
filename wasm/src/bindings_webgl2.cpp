@@ -2038,26 +2038,28 @@ public:
         const bool replayOre = m_host.replayOre();
         auto frame = std::make_shared<cmd::DeferredFrame>(cmd::takeFrame(*m_session));
         m_surface->noteFrameQueued();
-        ReplayWorker::Instance().post([surface = m_surface,
-                                       frame = std::move(frame),
-                                       owner = m_owner,
-                                       generation = m_generation,
-                                       target = m_screenTarget,
-                                       width = m_width,
-                                       height = m_height,
-                                       clear = m_host.doClear(),
-                                       color = m_host.clearColor(),
-                                       replayOre]() mutable {
-            surface->replay(std::move(frame),
-                            owner,
-                            generation,
-                            target,
-                            width,
-                            height,
-                            clear,
-                            color,
-                            replayOre);
-        });
+        ReplayWorker::Instance().post(
+            [surface = m_surface,
+             frame = std::move(frame),
+             owner = m_owner,
+             generation = m_generation,
+             target = m_screenTarget,
+             width = m_width,
+             height = m_height,
+             clear = m_host.doClear(),
+             color = m_host.clearColor(),
+             replayOre]() mutable {
+                surface->replay(std::move(frame),
+                                owner,
+                                generation,
+                                target,
+                                width,
+                                height,
+                                clear,
+                                color,
+                                replayOre);
+            },
+            reinterpret_cast<uintptr_t>(m_surface.get()));
     }
 
     // Same contract as WebGL2Renderer::attachSession.
