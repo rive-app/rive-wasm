@@ -30,6 +30,8 @@ canvas_advanced_single)
 webgl2_advanced_fallback) FLAGS="-w -c -r webgl2" ;;
 webgl2_advanced) FLAGS="-w -r webgl2" ;;
 webgl2_threads) FLAGS="-w -m -n -r webgl2" ;;
+webgpu_advanced) FLAGS="-w -n -r webgpu" ;;
+webgpu_threads) FLAGS="-w -m -n -r webgpu" ;;
 *)
     echo "Unknown flavor: $1" >&2
     exit 1

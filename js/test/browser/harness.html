@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <style>
+      html, body { margin: 0; background: #fff; }
+      /* Offset from the page origin, so pointer tests catch a click mapped
+         without the canvas's position. */
+      canvas { display: block; width: 200px; height: 200px; margin: 30px; }
+    </style>
+    <script>
+      // WebGPU validation errors nobody captured are only a console warning,
+      // and only for the first few. Log every one as an error, on the page
+      // and on the threads' workers (where the replay worker draws), so the
+      // test fails on it.
+      const gpuErrorHook = `(() => {
+        if (typeof GPUAdapter === "undefined") return;
+        const requestDevice = GPUAdapter.prototype.requestDevice;
+        GPUAdapter.prototype.requestDevice = async function (...args) {
+          const device = await requestDevice.apply(this, args);
+          device.addEventListener("uncapturederror", (e) =>
+            console.error("WebGPU error: " + e.error.message));
+          return device;
+        };
+      })();`;
+      eval(gpuErrorHook);
+      const NativeWorker = window.Worker;
+      window.Worker = function (url, options) {
+        if (!options || options.name !== "em-pthread") {
+          return new NativeWorker(url, options);
+        }
+        const source =
+          gpuErrorHook +
+          "\nimportScripts(" + JSON.stringify(new URL(url, location.href).href) + ");";
+        return new NativeWorker(
+          URL.createObjectURL(new Blob([source], { type: "text/javascript" })),
+          options,
+        );
+      };
+      window.Worker.prototype = NativeWorker.prototype;
+    </script>
+  </head>
+  <body>
+    <script src="rive.js"></script>
+    <script>
+      // Everything loads from this server, never a CDN.
+      rive.RuntimeLoader.setWasmUrl(new URL("rive.wasm", location.href).href);
+      rive.RuntimeLoader.setWasmThreadsUrl(new URL("rive_threads.wasm", location.href).href);
+      rive.RuntimeLoader.setWasmFallbackUrl(new URL("rive_fallback.wasm", location.href).href);
+
+      // Canvases still in the page whose WebGL context was lost.
+      window.liveContextLosses = () =>
+        [...document.querySelectorAll("canvas")].filter((c) => c.__lost).length;
+      const getContext = HTMLCanvasElement.prototype.getContext;
+      HTMLCanvasElement.prototype.getContext = function (...args) {
+        const context = getContext.apply(this, args);
+        if (context && !this.__watched) {
+          this.__watched = true;
+          this.addEventListener("webglcontextlost", () => (this.__lost = true));
+        }
+        return context;
+      };
+
+      // Creates a Rive instance on a fresh canvas (200x200 unless `size` says
+      // otherwise: { width, height } in canvas pixels, { cssWidth, cssHeight }
+      // in CSS pixels) and resolves once it has loaded. `advances` and
+      // `events` record what it did afterwards.
+      window.createRive = (params = {}, size = {}) => {
+        const canvas = document.createElement("canvas");
+        canvas.width = size.width ?? 200;
+        canvas.height = size.height ?? 200;
+        if (size.cssWidth) canvas.style.width = size.cssWidth + "px";
+        if (size.cssHeight) canvas.style.height = size.cssHeight + "px";
+        document.body.appendChild(canvas);
+        const state = { canvas, advances: 0, events: [] };
+        return new Promise((resolve, reject) => {
+          const r = new rive.Rive({
+            canvas,
+            enableRiveAssetCDN: false,
+            ...params,
+            onAdvance: () => state.advances++,
+            onLoad: () => resolve(Object.assign(state, { r })),
+            onLoadError: (e) => reject(new Error("load failed: " + String(e && e.data))),
+          });
+          r.on(rive.EventType.RiveEvent, (e) => state.events.push(e.data.name));
+        });
+      };
+
+      window.frames = (count) =>
+        new Promise((resolve) => {
+          const step = () => (--count <= 0 ? resolve() : requestAnimationFrame(step));
+          requestAnimationFrame(step);
+        });
+    </script>
+  </body>
+</html>

@@ -1,11 +1,7 @@
 // Threads build only. A page whose canvases can move to a worker records each
 // frame on its own thread while one replay worker, shared by every instance,
-// draws the previous one.
-
-// Chromium and WebKit keep at most 4 WebGL contexts alive on a worker, and no
-// API reports it; past that they lose the oldest, so further canvases replay
-// on the page.
-const MAX_REPLAY_WORKER_CANVASES = 4;
+// draws the previous one. riveReplayWorkerBackend, from the renderer's own
+// replay worker file, makes the worker's canvases draw.
 
 if (ENVIRONMENT_IS_PTHREAD) {
   // Runs once on the replay worker, before it takes any canvas or image.
@@ -13,89 +9,7 @@ if (ENVIRONMENT_IS_PTHREAD) {
     // Each transferred canvas, by the surface that draws it until the page
     // lets go of the canvas.
     const canvases = new Map();
-    let enableMSAA = null;
-
-    // Mirrors the page's probe, which the worker can no longer ask.
-    function canvasAntialiasPreferred() {
-      if (enableMSAA === null) {
-        const gl = new OffscreenCanvas(1, 1).getContext(
-          "webgl2",
-          riveContextAttributes(true, false),
-        );
-        enableMSAA = !!gl && riveCanvasAntialiasPreferred(gl);
-        const loseContext = gl && gl.getExtension("WEBGL_lose_context");
-        loseContext && loseContext.loseContext();
-      }
-      return enableMSAA;
-    }
-
-    function attach(message) {
-      const canvas = message["canvas"];
-      const surface = message["surface"];
-      const width = message["width"];
-      const height = message["height"];
-      const inkbleed = message["inkbleed"];
-      canvases.set(surface, canvas);
-      canvas.addEventListener("webglcontextlost", (event) => {
-        // Lets the browser restore it.
-        event.preventDefault();
-        // A retired surface's address may belong to a newer one.
-        canvases.get(surface) === canvas &&
-          Module["_riveReplayWorkerContextLost"](surface);
-      });
-      canvas.addEventListener("webglcontextrestored", () => {
-        canvases.get(surface) === canvas &&
-          Module["_riveReplayWorkerContextRestored"](surface);
-      });
-      canvas.width = width;
-      canvas.height = height;
-      const attributes = riveContextAttributes(
-        canvasAntialiasPreferred(),
-        inkbleed,
-      );
-      const gl = canvas.getContext("webgl2", attributes);
-      const handle = gl ? GL.registerContext(gl, attributes) : 0;
-      if (handle) {
-        GL.makeContextCurrent(handle);
-      }
-      Module["_riveReplayWorkerAttach"](
-        surface,
-        handle,
-        width,
-        height,
-        inkbleed,
-      );
-    }
-
-    // A context of our own, with the attributes a canvas would get, measures
-    // the caps scripts read before any canvas arrives.
-    // The antialias probe's context is reused when the canvases will match it,
-    // since WebKit holds a lost context against the worker's limit until GC.
-    function probeCaps() {
-      let gl = null;
-      let handle = 0;
-      try {
-        const antialiased = riveContextAttributes(true, false);
-        gl = new OffscreenCanvas(1, 1).getContext("webgl2", antialiased);
-        if (enableMSAA === null) {
-          enableMSAA = !!gl && riveCanvasAntialiasPreferred(gl);
-        }
-        let attributes = antialiased;
-        if (!enableMSAA) {
-          const loseContext = gl && gl.getExtension("WEBGL_lose_context");
-          loseContext && loseContext.loseContext();
-          attributes = riveContextAttributes(false, false);
-          gl = new OffscreenCanvas(1, 1).getContext("webgl2", attributes);
-        }
-        handle = gl ? GL.registerContext(gl, attributes) : 0;
-      } catch (e) {
-        handle = 0;
-      }
-      Module["_riveReplayWorkerProbeCaps"](handle);
-      // Unregistering leaves the context alive until GC.
-      const loseContext = gl && gl.getExtension("WEBGL_lose_context");
-      loseContext && loseContext.loseContext();
-    }
+    const backend = riveReplayWorkerBackend.listen(canvases);
 
     // Premultiplied here, since the browser ignores
     // UNPACK_PREMULTIPLY_ALPHA_WEBGL for an ImageBitmap.
@@ -126,13 +40,18 @@ if (ENVIRONMENT_IS_PTHREAD) {
         return;
       }
       if (message["riveCanvas"]) {
-        attach(message);
+        backend.attach(message);
       } else if (message["riveProbeCaps"]) {
-        probeCaps();
+        backend.probeCaps();
       } else if (message["riveImage"]) {
         decodeImage(message);
       }
     });
+
+    // An image made on the worker decodes here too.
+    Module["riveReplayWorkerDecodeImage"] = function (image, imageID, blob) {
+      decodeImage({ "riveImage": imageID, "image": image, "blob": blob });
+    };
 
     Module["riveReplayWorkerResize"] = function (surface, width, height) {
       const canvas = canvases.get(surface);
@@ -303,34 +222,23 @@ if (ENVIRONMENT_IS_PTHREAD) {
     let enabled = false;
     let replayCaps = null;
     let replayCapsArrived = null;
-    // Needs WebGL2 on an OffscreenCanvas, which the page probes for the
-    // worker.
-    function workerCanDraw() {
-      if (
-        typeof OffscreenCanvas === "undefined" ||
-        typeof WeakRef === "undefined" ||
-        typeof HTMLCanvasElement === "undefined" ||
-        !("transferControlToOffscreen" in HTMLCanvasElement.prototype)
-      ) {
-        return false;
-      }
-      try {
-        const gl = new OffscreenCanvas(1, 1).getContext("webgl2");
-        const loseContext = gl && gl.getExtension("WEBGL_lose_context");
-        loseContext && loseContext.loseContext();
-        return !!gl;
-      } catch (e) {
-        return false;
-      }
-    }
+    // A canvas can move to a worker, and go away while it's there.
+    const canTransfer = () =>
+      typeof OffscreenCanvas !== "undefined" &&
+      typeof WeakRef !== "undefined" &&
+      typeof HTMLCanvasElement !== "undefined" &&
+      "transferControlToOffscreen" in HTMLCanvasElement.prototype;
+
     // Before any file imports, so its images reach the worker too.
     Module["enableReplayWorker"] = function () {
-      if (!enabled && workerCanDraw()) {
+      if (!enabled && canTransfer() && riveReplayWorkerBackend.canDraw()) {
         enabled = true;
         Module["_riveReplayWorkerEnable"]();
-        replayCaps = new Promise((resolve) => {
-          replayCapsArrived = resolve;
-        });
+        if (riveReplayWorkerBackend.awaitsCaps) {
+          replayCaps = new Promise((resolve) => {
+            replayCapsArrived = resolve;
+          });
+        }
         postToWorker({ "riveProbeCaps": 1 }, []);
       }
       return enabled;
@@ -367,6 +275,7 @@ if (ENVIRONMENT_IS_PTHREAD) {
 
     // Keyed weakly, since the callback holds the instance and its canvas.
     const restoredCallbacks = new WeakMap();
+    const sizeLimitedCallbacks = new WeakMap();
     Module["riveReplaySurfaceRestored"] = function (surface) {
       const record = surfaces.get(surface);
       const renderer =
@@ -377,13 +286,26 @@ if (ENVIRONMENT_IS_PTHREAD) {
       }
     };
 
+    // The record keeps the size the page asked for, and reports the size
+    // the worker draws at.
+    function fitRecord(record) {
+      const size = riveReplayWorkerBackend.fitSize(
+        record["requestedWidth"],
+        record["requestedHeight"],
+      );
+      record["width"] = size[0];
+      record["height"] = size[1];
+    }
+
     function sizeProperty(record, key) {
+      const requested = key === "width" ? "requestedWidth" : "requestedHeight";
       return {
         "configurable": true,
         "enumerable": true,
         "get": () => record[key],
         "set": (value) => {
-          record[key] = value >>> 0;
+          record[requested] = value >>> 0;
+          fitRecord(record);
         },
       };
     }
@@ -397,11 +319,12 @@ if (ENVIRONMENT_IS_PTHREAD) {
         return null;
       }
       const record = {
-        "width": canvas.width,
-        "height": canvas.height,
+        "requestedWidth": canvas.width,
+        "requestedHeight": canvas.height,
         "offscreen": offscreen,
         "surface": 0,
       };
+      fitRecord(record);
       // Sizing the canvas keeps working; the worker applies it to the
       // OffscreenCanvas before the next frame.
       Object.defineProperty(canvas, "width", sizeProperty(record, "width"));
@@ -429,6 +352,8 @@ if (ENVIRONMENT_IS_PTHREAD) {
       record["renderer"] = new WeakRef(renderer);
       const restored = options && options["onContextRestored"];
       restored && restoredCallbacks.set(renderer, restored);
+      const limited = options && options["onCanvasSizeLimited"];
+      limited && sizeLimitedCallbacks.set(renderer, limited);
       if (!record["surface"]) {
         record["surface"] = renderer["surfaceRef"]();
         surfaces.set(record["surface"], record);
@@ -459,18 +384,41 @@ if (ENVIRONMENT_IS_PTHREAD) {
         options &&
         options["replayWorker"] &&
         canvas instanceof HTMLCanvasElement &&
-        surfaces.size < MAX_REPLAY_WORKER_CANVASES
+        surfaces.size < riveReplayWorkerBackend.maxCanvases
       ) {
         record = transfer(canvas);
+        // The worker draws it at a size it can, as an unshared canvas's
+        // renderer would.
+        const resized = record && options["onCanvasSizeLimited"];
+        if (
+          resized &&
+          (record["width"] != record["requestedWidth"] ||
+            record["height"] != record["requestedHeight"])
+        ) {
+          resized(record["requestedWidth"], record["requestedHeight"]);
+        }
       }
       return record
         ? makeWorkerRenderer(canvas, record, options)
         : makeRenderer(canvas, useOffScreenRenderer, options);
     };
 
-    const workerRenderer = Module["WebGL2WorkerRenderer"]["prototype"];
+    const workerRenderer =
+      Module[riveReplayWorkerBackend.rendererClass]["prototype"];
     const cppClear = workerRenderer["clear"];
     workerRenderer["clear"] = function () {
+      // A size set since the last frame that the worker can't draw at, as
+      // when the canvas was handed over.
+      const record = transferred.get(this._canvas);
+      if (
+        record &&
+        (record["width"] != this._width || record["height"] != this._height) &&
+        (record["width"] != record["requestedWidth"] ||
+          record["height"] != record["requestedHeight"])
+      ) {
+        const limited = sizeLimitedCallbacks.get(this);
+        limited && limited(record["requestedWidth"], record["requestedHeight"]);
+      }
       riveSyncRendererSize(this);
       cppClear.call(this);
     };

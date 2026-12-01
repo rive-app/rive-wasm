@@ -1,0 +1,111 @@
+<Rive version="1" kind="fragment">
+    <Artboard defaultStateMachineId="0:7" width="800" height="800" name="Main" id="0:2">
+        <Fill name="Background"><SolidColor colorValue="FFFFFFFF" name="C"/></Fill>
+
+        <!-- Row 1 blend modes -->
+        <Node x="0" y="0" name="R1C1_multiply">
+            <Shape x="130" y="100" blendModeValue="multiply" name="Circle"><Ellipse width="100" height="100" originX="0.5" originY="0.5" name="P"/><Fill name="F"><SolidColor colorValue="FFFF0000" name="C"/></Fill></Shape>
+            <Shape x="100" y="100" name="Square"><Rectangle width="120" height="120" originX="0.5" originY="0.5" name="P"/><Fill name="F"><LinearGradient startX="-60" startY="-60" endX="60" endY="60" name="G"><GradientStop colorValue="FF0040FF" position="0" name="A"/><GradientStop colorValue="FF00C040" position="1" name="B"/></LinearGradient></Fill></Shape>
+            <Shape x="100" y="100" name="Border"><Rectangle width="199" height="199" originX="0.5" originY="0.5" name="P"/><Stroke thickness="1" name="S"><SolidColor colorValue="FFCCCCCC" name="C"/></Stroke></Shape>
+        </Node>
+        <Node x="200" y="0" name="R1C2_screen">
+            <Shape x="130" y="100" blendModeValue="screen" name="Circle"><Ellipse width="100" height="100" originX="0.5" originY="0.5" name="P"/><Fill name="F"><SolidColor colorValue="FFFF0000" name="C"/></Fill></Shape>
+            <Shape x="100" y="100" name="Square"><Rectangle width="120" height="120" originX="0.5" originY="0.5" name="P"/><Fill name="F"><LinearGradient startX="-60" startY="-60" endX="60" endY="60" name="G"><GradientStop colorValue="FF0040FF" position="0" name="A"/><GradientStop colorValue="FF00C040" position="1" name="B"/></LinearGradient></Fill></Shape>
+            <Shape x="100" y="100" name="Border"><Rectangle width="199" height="199" originX="0.5" originY="0.5" name="P"/><Stroke thickness="1" name="S"><SolidColor colorValue="FFCCCCCC" name="C"/></Stroke></Shape>
+        </Node>
+        <Node x="400" y="0" name="R1C3_overlay">
+            <Shape x="130" y="100" blendModeValue="overlay" name="Circle"><Ellipse width="100" height="100" originX="0.5" originY="0.5" name="P"/><Fill name="F"><SolidColor colorValue="FFFF0000" name="C"/></Fill></Shape>
+            <Shape x="100" y="100" name="Square"><Rectangle width="120" height="120" originX="0.5" originY="0.5" name="P"/><Fill name="F"><LinearGradient startX="-60" startY="-60" endX="60" endY="60" name="G"><GradientStop colorValue="FF0040FF" position="0" name="A"/><GradientStop colorValue="FF00C040" position="1" name="B"/></LinearGradient></Fill></Shape>
+            <Shape x="100" y="100" name="Border"><Rectangle width="199" height="199" originX="0.5" originY="0.5" name="P"/><Stroke thickness="1" name="S"><SolidColor colorValue="FFCCCCCC" name="C"/></Stroke></Shape>
+        </Node>
+        <Node x="600" y="0" name="R1C4_colorDodge">
+            <Shape x="130" y="100" blendModeValue="colorDodge" name="Circle"><Ellipse width="100" height="100" originX="0.5" originY="0.5" name="P"/><Fill name="F"><SolidColor colorValue="FFFF0000" name="C"/></Fill></Shape>
+            <Shape x="100" y="100" name="Square"><Rectangle width="120" height="120" originX="0.5" originY="0.5" name="P"/><Fill name="F"><LinearGradient startX="-60" startY="-60" endX="60" endY="60" name="G"><GradientStop colorValue="FF0040FF" position="0" name="A"/><GradientStop colorValue="FF00C040" position="1" name="B"/></LinearGradient></Fill></Shape>
+            <Shape x="100" y="100" name="Border"><Rectangle width="199" height="199" originX="0.5" originY="0.5" name="P"/><Stroke thickness="1" name="S"><SolidColor colorValue="FFCCCCCC" name="C"/></Stroke></Shape>
+        </Node>
+
+        <!-- Row 2 more blend modes -->
+        <Node x="0" y="200" name="R2C1_difference">
+            <Shape x="130" y="100" blendModeValue="difference" name="Circle"><Ellipse width="100" height="100" originX="0.5" originY="0.5" name="P"/><Fill name="F"><SolidColor colorValue="FFFF0000" name="C"/></Fill></Shape>
+            <Shape x="100" y="100" name="Square"><Rectangle width="120" height="120" originX="0.5" originY="0.5" name="P"/><Fill name="F"><LinearGradient startX="-60" startY="-60" endX="60" endY="60" name="G"><GradientStop colorValue="FF0040FF" position="0" name="A"/><GradientStop colorValue="FF00C040" position="1" name="B"/></LinearGradient></Fill></Shape>
+            <Shape x="100" y="100" name="Border"><Rectangle width="199" height="199" originX="0.5" originY="0.5" name="P"/><Stroke thickness="1" name="S"><SolidColor colorValue="FFCCCCCC" name="C"/></Stroke></Shape>
+        </Node>
+        <Node x="200" y="200" name="R2C2_hue">
+            <Shape x="130" y="100" blendModeValue="hue" name="Circle"><Ellipse width="100" height="100" originX="0.5" originY="0.5" name="P"/><Fill name="F"><SolidColor colorValue="FFFF0000" name="C"/></Fill></Shape>
+            <Shape x="100" y="100" name="Square"><Rectangle width="120" height="120" originX="0.5" originY="0.5" name="P"/><Fill name="F"><LinearGradient startX="-60" startY="-60" endX="60" endY="60" name="G"><GradientStop colorValue="FF0040FF" position="0" name="A"/><GradientStop colorValue="FF00C040" position="1" name="B"/></LinearGradient></Fill></Shape>
+            <Shape x="100" y="100" name="Border"><Rectangle width="199" height="199" originX="0.5" originY="0.5" name="P"/><Stroke thickness="1" name="S"><SolidColor colorValue="FFCCCCCC" name="C"/></Stroke></Shape>
+        </Node>
+        <Node x="400" y="200" name="R2C3_color">
+            <Shape x="130" y="100" blendModeValue="color" name="Circle"><Ellipse width="100" height="100" originX="0.5" originY="0.5" name="P"/><Fill name="F"><SolidColor colorValue="FFFF0000" name="C"/></Fill></Shape>
+            <Shape x="100" y="100" name="Square"><Rectangle width="120" height="120" originX="0.5" originY="0.5" name="P"/><Fill name="F"><LinearGradient startX="-60" startY="-60" endX="60" endY="60" name="G"><GradientStop colorValue="FF0040FF" position="0" name="A"/><GradientStop colorValue="FF00C040" position="1" name="B"/></LinearGradient></Fill></Shape>
+            <Shape x="100" y="100" name="Border"><Rectangle width="199" height="199" originX="0.5" originY="0.5" name="P"/><Stroke thickness="1" name="S"><SolidColor colorValue="FFCCCCCC" name="C"/></Stroke></Shape>
+        </Node>
+        <Node x="600" y="200" name="R2C4_luminosity">
+            <Shape x="130" y="100" blendModeValue="luminosity" name="Circle"><Ellipse width="100" height="100" originX="0.5" originY="0.5" name="P"/><Fill name="F"><SolidColor colorValue="FFFF0000" name="C"/></Fill></Shape>
+            <Shape x="100" y="100" name="Square"><Rectangle width="120" height="120" originX="0.5" originY="0.5" name="P"/><Fill name="F"><LinearGradient startX="-60" startY="-60" endX="60" endY="60" name="G"><GradientStop colorValue="FF0040FF" position="0" name="A"/><GradientStop colorValue="FF00C040" position="1" name="B"/></LinearGradient></Fill></Shape>
+            <Shape x="100" y="100" name="Border"><Rectangle width="199" height="199" originX="0.5" originY="0.5" name="P"/><Stroke thickness="1" name="S"><SolidColor colorValue="FFCCCCCC" name="C"/></Stroke></Shape>
+        </Node>
+
+        <!-- Row 3 feathers -->
+        <Node x="0" y="400" name="R3C1_feather_fill_circle">
+            <Shape x="100" y="100" name="Circle"><Ellipse width="110" height="110" originX="0.5" originY="0.5" name="P"/><Fill fillRule="clockwise" name="F"><SolidColor colorValue="FFE02020" name="C"/><Feather strength="30" name="Feather"/></Fill></Shape>
+            <Shape x="100" y="100" name="Border"><Rectangle width="199" height="199" originX="0.5" originY="0.5" name="P"/><Stroke thickness="1" name="S"><SolidColor colorValue="FFCCCCCC" name="C"/></Stroke></Shape>
+        </Node>
+        <Node x="200" y="400" name="R3C2_feather_stroke_star">
+            <Shape x="100" y="100" name="Star"><Star width="140" height="140" points="5" innerRadius="0.45" originX="0.5" originY="0.5" name="P"/><Stroke thickness="8" join="round" name="S"><SolidColor colorValue="FF2060E0" name="C"/><Feather strength="12" name="Feather"/></Stroke></Shape>
+            <Shape x="100" y="100" name="Border"><Rectangle width="199" height="199" originX="0.5" originY="0.5" name="P"/><Stroke thickness="1" name="S"><SolidColor colorValue="FFCCCCCC" name="C"/></Stroke></Shape>
+        </Node>
+        <Node x="400" y="400" name="R3C3_feather_inner">
+            <Shape x="100" y="100" name="Rect"><Rectangle width="140" height="140" cornerRadiusTL="20" cornerRadiusTR="20" cornerRadiusBL="20" cornerRadiusBR="20" originX="0.5" originY="0.5" name="P"/><Fill fillRule="clockwise" name="F"><SolidColor colorValue="FF108040" name="C"/><Feather strength="24" inner="true" name="Feather"/></Fill></Shape>
+            <Shape x="100" y="100" name="Border"><Rectangle width="199" height="199" originX="0.5" originY="0.5" name="P"/><Stroke thickness="1" name="S"><SolidColor colorValue="FFCCCCCC" name="C"/></Stroke></Shape>
+        </Node>
+        <Node x="600" y="400" name="R3C4_feather_in_clip">
+            <Shape x="100" y="100" name="Feathered"><Rectangle width="130" height="130" originX="0.5" originY="0.5" name="P"/><Fill fillRule="clockwise" name="F"><SolidColor colorValue="FFE08010" name="C"/><Feather strength="36" name="Feather"/></Fill><ClippingShape sourceId="0:301" name="Clip"/></Shape>
+            <Shape x="100" y="100" name="Clipper" id="0:301"><Ellipse width="110" height="110" originX="0.5" originY="0.5" name="P"/></Shape>
+            <Shape x="100" y="100" name="Border"><Rectangle width="199" height="199" originX="0.5" originY="0.5" name="P"/><Stroke thickness="1" name="S"><SolidColor colorValue="FFCCCCCC" name="C"/></Stroke></Shape>
+        </Node>
+
+        <!-- Row 4 clips and gradients -->
+        <Node x="0" y="600" name="R4C1_rect_clipped_by_circle">
+            <Shape x="100" y="100" name="Rect"><Rectangle width="170" height="110" originX="0.5" originY="0.5" name="P"/><Fill name="F"><SolidColor colorValue="FF8030C0" name="C"/></Fill><ClippingShape sourceId="0:401" name="Clip"/></Shape>
+            <Shape x="100" y="100" name="Clipper" id="0:401"><Ellipse width="120" height="120" originX="0.5" originY="0.5" name="P"/></Shape>
+            <Shape x="100" y="100" name="Border"><Rectangle width="199" height="199" originX="0.5" originY="0.5" name="P"/><Stroke thickness="1" name="S"><SolidColor colorValue="FFCCCCCC" name="C"/></Stroke></Shape>
+        </Node>
+        <Node x="200" y="600" name="R4C2_nested_clips">
+            <Node x="100" y="100" name="OuterClipped">
+                <Shape x="0" y="0" name="Rect"><Rectangle width="190" height="190" originX="0.5" originY="0.5" name="P"/><Fill name="F"><LinearGradient startX="-95" startY="-95" endX="95" endY="95" name="G"><GradientStop colorValue="FFE02020" position="0" name="A"/><GradientStop colorValue="FF2020E0" position="1" name="B"/></LinearGradient></Fill><ClippingShape sourceId="0:411" name="CircleClip"/></Shape>
+                <ClippingShape sourceId="0:410" name="StarClip"/>
+            </Node>
+            <Shape x="100" y="100" name="StarClipper" id="0:410"><Star width="180" height="180" points="5" innerRadius="0.45" originX="0.5" originY="0.5" name="P"/></Shape>
+            <Shape x="125" y="100" name="CircleClipper" id="0:411"><Ellipse width="110" height="110" originX="0.5" originY="0.5" name="P"/></Shape>
+            <Shape x="100" y="100" name="Border"><Rectangle width="199" height="199" originX="0.5" originY="0.5" name="P"/><Stroke thickness="1" name="S"><SolidColor colorValue="FFCCCCCC" name="C"/></Stroke></Shape>
+        </Node>
+        <Node x="400" y="600" name="R4C3_radial_gradient_over_black">
+            <Shape x="100" y="100" opacity="0.5" name="Radial"><Rectangle width="140" height="140" originX="0.5" originY="0.5" name="P"/><Fill name="F"><RadialGradient startX="0" startY="0" endX="70" endY="0" name="G"><GradientStop colorValue="FFFFFF00" position="0" name="A"/><GradientStop colorValue="FFFF2020" position="0.5" name="B"/><GradientStop colorValue="FF2040FF" position="1" name="C"/></RadialGradient></Fill></Shape>
+            <Shape x="100" y="100" name="Black"><Rectangle width="160" height="160" originX="0.5" originY="0.5" name="P"/><Fill name="F"><SolidColor colorValue="FF000000" name="C"/></Fill></Shape>
+            <Shape x="100" y="100" name="Border"><Rectangle width="199" height="199" originX="0.5" originY="0.5" name="P"/><Stroke thickness="1" name="S"><SolidColor colorValue="FFCCCCCC" name="C"/></Stroke></Shape>
+        </Node>
+        <Node x="600" y="600" name="R4C4_ten_shallow_strokes">
+            <Shape x="100" y="100" rotation="-0.18" name="L1"><PointsPath name="P"><StraightVertex x="-85" y="0"/><StraightVertex x="85" y="0"/></PointsPath><Stroke thickness="2" name="S"><SolidColor colorValue="A0E02020" name="C"/></Stroke></Shape>
+            <Shape x="100" y="100" rotation="-0.14" name="L2"><PointsPath name="P"><StraightVertex x="-85" y="0"/><StraightVertex x="85" y="0"/></PointsPath><Stroke thickness="2" name="S"><SolidColor colorValue="A0E08010" name="C"/></Stroke></Shape>
+            <Shape x="100" y="100" rotation="-0.10" name="L3"><PointsPath name="P"><StraightVertex x="-85" y="0"/><StraightVertex x="85" y="0"/></PointsPath><Stroke thickness="2" name="S"><SolidColor colorValue="A0D0C010" name="C"/></Stroke></Shape>
+            <Shape x="100" y="100" rotation="-0.06" name="L4"><PointsPath name="P"><StraightVertex x="-85" y="0"/><StraightVertex x="85" y="0"/></PointsPath><Stroke thickness="2" name="S"><SolidColor colorValue="A030B030" name="C"/></Stroke></Shape>
+            <Shape x="100" y="100" rotation="-0.02" name="L5"><PointsPath name="P"><StraightVertex x="-85" y="0"/><StraightVertex x="85" y="0"/></PointsPath><Stroke thickness="2" name="S"><SolidColor colorValue="A010B0B0" name="C"/></Stroke></Shape>
+            <Shape x="100" y="100" rotation="0.02" name="L6"><PointsPath name="P"><StraightVertex x="-85" y="0"/><StraightVertex x="85" y="0"/></PointsPath><Stroke thickness="2" name="S"><SolidColor colorValue="A02060E0" name="C"/></Stroke></Shape>
+            <Shape x="100" y="100" rotation="0.06" name="L7"><PointsPath name="P"><StraightVertex x="-85" y="0"/><StraightVertex x="85" y="0"/></PointsPath><Stroke thickness="2" name="S"><SolidColor colorValue="A06030D0" name="C"/></Stroke></Shape>
+            <Shape x="100" y="100" rotation="0.10" name="L8"><PointsPath name="P"><StraightVertex x="-85" y="0"/><StraightVertex x="85" y="0"/></PointsPath><Stroke thickness="2" name="S"><SolidColor colorValue="A0B020B0" name="C"/></Stroke></Shape>
+            <Shape x="100" y="100" rotation="0.14" name="L9"><PointsPath name="P"><StraightVertex x="-85" y="0"/><StraightVertex x="85" y="0"/></PointsPath><Stroke thickness="2" name="S"><SolidColor colorValue="A0404040" name="C"/></Stroke></Shape>
+            <Shape x="100" y="100" rotation="0.18" name="L10"><PointsPath name="P"><StraightVertex x="-85" y="0"/><StraightVertex x="85" y="0"/></PointsPath><Stroke thickness="2" name="S"><SolidColor colorValue="A0000000" name="C"/></Stroke></Shape>
+            <Shape x="100" y="100" name="Border"><Rectangle width="199" height="199" originX="0.5" originY="0.5" name="P"/><Stroke thickness="1" name="S"><SolidColor colorValue="FFCCCCCC" name="C"/></Stroke></Shape>
+        </Node>
+
+        <StateMachine name="SM" id="0:7">
+            <StateMachineLayer name="Layer 1" id="0:8">
+                <AnyState x="200" y="-120"/>
+                <ExitState x="400" y="-120"/>
+                <EntryState><StateTransition stateToId="0:12"/></EntryState>
+                <AnimationState x="200" id="0:12"/>
+            </StateMachineLayer>
+        </StateMachine>
+    </Artboard>
+</Rive>

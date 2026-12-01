@@ -1,0 +1,8 @@
+<Rive version="1" kind="fragment">
+    <!-- No background fill: the script's passes into Rive's target land under
+         all of Rive's content, so a fill would cover them. -->
+    <Artboard width="200" height="200" name="Main" id="0:1">
+        <ScriptedDrawable x="0" y="0" scriptAssetId="0:80" name="TargetClear" id="0:11"/>
+    </Artboard>
+    <ScriptAsset file="target_clear.luau" name="target_clear" id="0:80"/>
+</Rive>

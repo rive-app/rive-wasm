@@ -1,0 +1,201 @@
+// Serves harness.html, the staged npm packages and test/assets from a local
+// server, so nothing comes from the network. /<mode>/<package>/ opens the
+// harness on js/npm/<package>. Pages under /isolated/ get the COOP/COEP
+// headers threads need; pages under /plain/ don't, which makes a threaded
+// package load unthreaded.
+import { test as base, expect } from "@playwright/test";
+import { readFileSync } from "fs";
+import http from "http";
+import { extname, join, resolve } from "path";
+import { fileURLToPath } from "url";
+
+const here = fileURLToPath(new URL(".", import.meta.url));
+const packages = resolve(here, "../../npm");
+const assets = resolve(here, "../assets");
+const types = {
+  ".html": "text/html",
+  ".js": "text/javascript",
+  ".mjs": "text/javascript",
+  ".wasm": "application/wasm",
+  ".png": "image/png",
+};
+const isolation = {
+  "Cross-Origin-Opener-Policy": "same-origin",
+  "Cross-Origin-Embedder-Policy": "require-corp",
+};
+
+const fileFor = (pkg, path) => {
+  const name = path.replace(/\.\.+/g, "");
+  if (name === "" || name === "index.html") return join(here, "harness.html");
+  if (name.startsWith("assets/"))
+    return join(assets, name.slice("assets/".length));
+  return join(packages, pkg.replace(/[./]/g, ""), name);
+};
+
+// Fails on any page error or console error (a page's console includes its
+// workers'), or if the runtime fell back to rive_fallback.wasm: Chromium can
+// run the primary build, and the fallback only logs a warning.
+const watch = (page, errors) => {
+  page.on("pageerror", (e) => errors.push(e.message));
+  page.on("console", (m) => m.type() === "error" && errors.push(m.text()));
+  page.on(
+    "request",
+    (r) =>
+      r.url().endsWith("/rive_fallback.wasm") &&
+      errors.push(`requested ${r.url()}`),
+  );
+};
+
+export const test = base.extend({
+  // One server per worker, on a free port.
+  origin: [
+    async ({}, use) => {
+      const server = http.createServer((req, res) => {
+        const [, mode, pkg = "", ...rest] = req.url.split("?")[0].split("/");
+        const headers = mode === "isolated" ? isolation : {};
+        try {
+          const file = fileFor(pkg, rest.join("/"));
+          const body = readFileSync(file);
+          res.writeHead(200, {
+            ...headers,
+            "Content-Type": types[extname(file)] || "application/octet-stream",
+          });
+          res.end(body);
+        } catch {
+          res.writeHead(404, headers);
+          res.end();
+        }
+      });
+      await new Promise((f) => server.listen(0, "127.0.0.1", f));
+      await use(`http://127.0.0.1:${server.address().port}`);
+      server.close();
+    },
+    { scope: "worker" },
+  ],
+
+  // Errors from every page the test opened. A test that causes errors on
+  // purpose takes them out with `allowErrors`.
+  errors: async ({}, use) => {
+    const errors = [];
+    await use(errors);
+    expect(errors).toEqual([]);
+  },
+
+  page: async ({ page, errors }, use) => {
+    watch(page, errors);
+    await use(page);
+  },
+
+  // Opens another harness page, watched like `page`, e.g. to compare two
+  // packages, which can't share a page (each sets the global `rive`).
+  openPage: async ({ context, origin, errors }, use) => {
+    await use(async (pkg, mode = "isolated") => {
+      const page = await context.newPage();
+      watch(page, errors);
+      await openHarness(page, origin, mode, pkg);
+      return page;
+    });
+  },
+});
+
+export { expect };
+
+/**
+ * Opens the harness on js/npm/<pkg> with ("isolated") or without ("plain")
+ * COOP/COEP.
+ */
+export const openHarness = async (
+  page,
+  origin,
+  mode = "isolated",
+  pkg = "webgl2_threads",
+) => {
+  await page.goto(`${origin}/${mode}/${pkg}/`);
+  await page.waitForFunction(() => typeof window.createRive === "function");
+};
+
+/**
+ * Runs `during`, then drops the errors it logged: for a test that causes
+ * errors on purpose. Waits briefly so console messages sent during it arrive.
+ */
+export const allowErrors = async (page, errors, during) => {
+  const before = errors.length;
+  const result = await during();
+  await page.evaluate(() => window.frames(10));
+  errors.splice(before);
+  return result;
+};
+
+/**
+ * A canvas's pixels from a screenshot, as { width, height, data } with RGBA
+ * bytes. The canvas's own pixels aren't readable from the page once a frame
+ * has been presented (and not at all from a worker's canvas).
+ */
+export const canvasPixels = async (page, canvas) => {
+  const png = (await canvas.screenshot()).toString("base64");
+  const { width, height, data } = await page.evaluate(async (png) => {
+    const blob = await (await fetch(`data:image/png;base64,${png}`)).blob();
+    const image = await createImageBitmap(blob);
+    const context = new OffscreenCanvas(image.width, image.height).getContext(
+      "2d",
+    );
+    context.drawImage(image, 0, 0);
+    const pixels = context.getImageData(0, 0, image.width, image.height).data;
+    let binary = "";
+    for (let i = 0; i < pixels.length; i += 0x8000)
+      binary += String.fromCharCode(...pixels.subarray(i, i + 0x8000));
+    return { width: image.width, height: image.height, data: btoa(binary) };
+  }, png);
+  return { width, height, data: Buffer.from(data, "base64") };
+};
+
+/** Reads one pixel's RGB from a screenshot of a canvas. */
+export const pixelAt = async (page, canvas, x, y) => {
+  const { width, data } = await canvasPixels(page, canvas);
+  const i = (y * width + x) * 4;
+  return [data[i], data[i + 1], data[i + 2]];
+};
+
+/** Per-channel RGB difference between two same-sized captures. */
+export const compareImages = (a, b) => {
+  expect([a.width, a.height]).toEqual([b.width, b.height]);
+  let max = 0;
+  let sum = 0;
+  let over1 = 0;
+  for (let i = 0; i < a.data.length; i++) {
+    if ((i & 3) === 3) continue;
+    const d = Math.abs(a.data[i] - b.data[i]);
+    sum += d;
+    max = Math.max(max, d);
+    if (d > 1) over1++;
+  }
+  return { max, mean: sum / ((a.data.length / 4) * 3), over1 };
+};
+
+/**
+ * Waits until a canvas pixel matches `expected` within a per-channel
+ * tolerance, so antialiasing or colour management can't flake. Polls because
+ * a frame can be advanced well before it is presented.
+ */
+export const expectPixel = async (
+  page,
+  canvas,
+  x,
+  y,
+  expected,
+  { tolerance = 16, timeout = 5_000 } = {},
+) => {
+  await expect
+    .poll(
+      async () => {
+        const actual = await pixelAt(page, canvas, x, y);
+        return actual.every(
+          (value, i) => Math.abs(value - expected[i]) <= tolerance,
+        )
+          ? expected
+          : actual;
+      },
+      { message: `pixel (${x}, ${y})`, timeout },
+    )
+    .toEqual(expected);
+};

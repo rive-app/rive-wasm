@@ -33,6 +33,8 @@ jobs:
           - webgl2_advanced_fallback
           - webgl2_advanced
           - webgl2_threads
+          - webgpu_advanced
+          - webgpu_threads
     steps:
       - uses: actions/checkout@v4
         with:
@@ -50,6 +52,17 @@ jobs:
         uses: seanmiddleditch/gha-setup-ninja@master
       - name: Install ccache
         run: sudo apt-get update -qq && sudo apt-get install -y -qq ccache
+      # The webgpu flavors compile their shaders to SPIR-V (glslang), then to
+      # WGSL (naga).
+      - name: Install glslang
+        if: startsWith(matrix.flavor, 'webgpu')
+        run: sudo apt-get install -y -qq glslang-tools
+      - name: Install Rust (for naga)
+        if: startsWith(matrix.flavor, 'webgpu')
+        uses: dtolnay/rust-toolchain@stable
+      - name: Install naga
+        if: startsWith(matrix.flavor, 'webgpu')
+        run: cargo install naga-cli
       - name: Cache emsdk
         uses: actions/cache@v4
         with:
@@ -143,6 +156,14 @@ jobs:
             for pkg_json in npm/*/package.json; do
               PKG=$(node -p "require('./${pkg_json}').name")
               VERSION=$(node -p "require('./${pkg_json}').version")
+              # publish_all.sh skips private packages and ones whose first
+              # version hasn't been published by hand yet.
+              if [ "$(node -p "require('./${pkg_json}').private === true")" = "true" ]; then
+                continue
+              fi
+              if ! view="$(npm view "$PKG" name 2>&1)" && grep -q E404 <<< "$view"; then
+                continue
+              fi
               if npm view "$PKG@$VERSION" version > /dev/null 2>&1; then
                 echo "$PKG@$VERSION is live on npm"
               else

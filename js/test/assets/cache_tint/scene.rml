@@ -1,0 +1,28 @@
+<Rive version="1" kind="fragment">
+    <Artboard width="200" height="100" name="Main" id="0:1">
+        <Fill name="Background"><SolidColor colorValue="FF000000" name="Bg"/></Fill>
+        <ScriptedDrawable x="0" y="0" scriptAssetId="0:80" name="Tinted" id="0:11">
+            <ScriptInputArtboard artboardId="0:50" name="plain"/>
+            <ScriptInputArtboard artboardId="0:60" name="cached"/>
+        </ScriptedDrawable>
+    </Artboard>
+
+    <Artboard isComponent="true" width="60" height="60" name="Plain" id="0:50">
+        <Shape x="30" y="30" name="Sq" id="0:52">
+            <Rectangle width="60" height="60" name="Path"/>
+            <Fill name="Fill"><SolidColor colorValue="FFFFFFFF" name="C"/></Fill>
+        </Shape>
+    </Artboard>
+    <ComponentAsset artboardId="0:50" name="Plain"/>
+
+    <Artboard isComponent="true" width="60" height="60" name="Cached" id="0:60">
+        <BitmapCache name="Cache" id="0:61"/>
+        <Shape x="30" y="30" name="Sq" id="0:62">
+            <Rectangle width="60" height="60" name="Path"/>
+            <Fill name="Fill"><SolidColor colorValue="FFFFFFFF" name="C"/></Fill>
+        </Shape>
+    </Artboard>
+    <ComponentAsset artboardId="0:60" name="Cached"/>
+
+    <ScriptAsset file="tint.luau" name="tint" id="0:80"/>
+</Rive>

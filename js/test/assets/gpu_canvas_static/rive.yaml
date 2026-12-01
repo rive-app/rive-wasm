@@ -1,0 +1,4 @@
+name: gpu_canvas_static
+logs:
+  file: build/rive.log
+  problems: build/problems.log

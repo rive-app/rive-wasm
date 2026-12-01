@@ -2,6 +2,9 @@ import * as rc from "./rive_advanced.mjs";
 import * as threads from "./rive_threads.mjs";
 import packageData from "package.json";
 
+// Set by the bundler: true only in @rive-app/webgpu.
+declare const RIVE_NEEDS_WEBGPU: boolean | undefined;
+
 // Callback type when looking for a runtime instance
 export type RuntimeCallback = (rive: rc.RiveCanvas) => void;
 
@@ -189,8 +192,12 @@ export class RuntimeLoader {
   private static wasmURL = `https://unpkg.com/${packageData.name}@${packageData.version}/rive.wasm`;
 
   // Fallback WASM URL tried when the primary URL fails. Set to null to disable
-  // the fallback entirely. Defaults to pulling from the jsdelivr CDN.
-  private static wasmFallbackURL: string | null = `https://cdn.jsdelivr.net/npm/${packageData.name}@${packageData.version}/rive_fallback.wasm`;
+  // the fallback entirely. Defaults to pulling from the jsdelivr CDN, in the
+  // packages that ship one.
+  private static wasmFallbackURL: string | null =
+    packageData.files?.includes("rive_fallback.wasm")
+      ? `https://cdn.jsdelivr.net/npm/${packageData.name}@${packageData.version}/rive_fallback.wasm`
+      : null;
 
   private static wasmBinary: ArrayBuffer | null = null;
 
@@ -209,7 +216,10 @@ export class RuntimeLoader {
   // for the runtime's default.
   private static parallelParts: number | null = null;
   // Whether a threaded runtime replays deferred frames on a worker.
-  private static replayWorker = true;
+  // @rive-app/webgpu replays on the page unless the page turns it on.
+  private static replayWorker = !(
+    typeof RIVE_NEEDS_WEBGPU !== "undefined" && RIVE_NEEDS_WEBGPU
+  );
   private static replayCapsArrived = false;
   private static readonly replayCapsTimeoutMs = 2000;
   // Script fetch options, or null while disabled.
@@ -303,9 +313,43 @@ export class RuntimeLoader {
     }
   }
 
+  // @rive-app/webgpu can't run without a WebGPU adapter, so it says so before
+  // downloading its wasm or starting threads.
+  private static loadRuntime(): void {
+    if (typeof RIVE_NEEDS_WEBGPU !== "undefined" && RIVE_NEEDS_WEBGPU) {
+      RuntimeLoader.findWebGPUAdapter().then((found) => {
+        if (found) {
+          RuntimeLoader.loadRuntimeBuild();
+        } else {
+          const error = new Error(
+            "Rive: this browser has no WebGPU adapter, so @rive-app/webgpu can't load. Use @rive-app/webgl2 or @rive-app/webgl2-threads here instead.",
+          );
+          console.error(error.message);
+          RuntimeLoader.notifyError(error);
+        }
+      });
+      return;
+    }
+    RuntimeLoader.loadRuntimeBuild();
+  }
+
+  private static findWebGPUAdapter(): Promise<boolean> {
+    const gpu =
+      typeof navigator !== "undefined"
+        ? (navigator as { gpu?: { requestAdapter(): Promise<unknown> } }).gpu
+        : undefined;
+    if (!gpu) {
+      return Promise.resolve(false);
+    }
+    return gpu.requestAdapter().then(
+      (adapter) => !!adapter,
+      () => false,
+    );
+  }
+
   // Loads the runtime, threaded once per page where it can be, and otherwise
   // without threads.
-  private static loadRuntime(): void {
+  private static loadRuntimeBuild(): void {
     if (RuntimeLoader.triedThreads) {
       RuntimeLoader.loadUnthreaded();
       return;
@@ -505,7 +549,8 @@ export class RuntimeLoader {
 
   /**
    * Sets the URL of the threaded build's wasm, which
-   * `@rive-app/webgl2-threads` loads on a cross origin isolated page. Pass
+   * `@rive-app/webgl2-threads` and `@rive-app/webgpu` load on a cross origin
+   * isolated page. Pass
    * `null` to always load the build without threads. Other packages have no
    * threaded build and ignore it.
    *
@@ -563,12 +608,13 @@ export class RuntimeLoader {
    * @experimental When the threaded build loads, instances with
    * `enableGPUCanvas` hand their canvas to one worker that replays every
    * instance's frames while the page records the next ones. Pass `false`
-   * before the runtime loads to keep replay on the page's thread; a single
-   * instance can opt out with `useReplayWorker: false`. Pages where the
-   * browser cannot draw WebGL2 on a transferred canvas stay on the page's
-   * thread regardless.
+   * before the runtime loads to keep replay on the page's thread, or `true`
+   * to use the worker; a single instance can opt out with
+   * `useReplayWorker: false`. Pages where the browser cannot draw on a
+   * transferred canvas stay on the page's thread regardless.
    *
-   * True by default.
+   * True by default on `@rive-app/webgl2-threads`, false on
+   * `@rive-app/webgpu`.
    */
   public static setReplayWorker(enabled: boolean): void {
     RuntimeLoader.replayWorker = enabled;
@@ -582,8 +628,8 @@ export class RuntimeLoader {
   /**
    * @experimental Lets scripts in Rive files call `fetch()`. Pass `true` or
    * options to enable it for every file on the page, `false` to disable it.
-   * Only `@rive-app/webgl2-threads` running its threaded build has it;
-   * elsewhere this warns once and does nothing.
+   * Only `@rive-app/webgl2-threads` running its threaded build, and
+   * `@rive-app/webgpu`, have it; elsewhere this warns once and does nothing.
    *
    * Enabling it lets any script in any file this page loads send what it
    * can read to the hosts it may reach. Limit them with `allowedHosts`.
@@ -650,8 +696,9 @@ export class RuntimeLoader {
       if (options && !RuntimeLoader.warnedNoScriptFetch) {
         RuntimeLoader.warnedNoScriptFetch = true;
         console.warn(
-          "[Rive] Script fetch is only available in @rive-app/webgl2-threads " +
-            "on a cross origin isolated page. Scripts' fetch() stays disabled.",
+          "[Rive] Script fetch is only available in @rive-app/webgpu, and in " +
+            "@rive-app/webgl2-threads on a cross origin isolated page. " +
+            "Scripts' fetch() stays disabled.",
         );
       }
       return;
@@ -670,8 +717,9 @@ export class RuntimeLoader {
    * a Rive Relay namespace as this browser's player, or turns it off with
    * `null`. Scripts get no other network access from this: that is
    * {@link RuntimeLoader.setScriptFetch}. Only scripts on the page's main
-   * thread can reach Relay, and only in `@rive-app/webgl2-threads`
-   * running its threaded build; elsewhere this warns once and does nothing.
+   * thread can reach Relay, and only in `@rive-app/webgl2-threads` running
+   * its threaded build, or `@rive-app/webgpu`; elsewhere this warns once and
+   * does nothing.
    *
    * The player is a device key made on first use and kept in this origin's
    * IndexedDB, so clearing the site's data makes a new player. The page's
@@ -719,8 +767,9 @@ export class RuntimeLoader {
     if (!RuntimeLoader.warnedNoCloud) {
       RuntimeLoader.warnedNoCloud = true;
       console.warn(
-        "[Rive] Rive Relay is only available in @rive-app/webgl2-threads " +
-          "on a cross origin isolated page. Scripts' rive/relay calls fail.",
+        "[Rive] Rive Relay is only available in @rive-app/webgpu, and in " +
+          "@rive-app/webgl2-threads on a cross origin isolated page. " +
+          "Scripts' rive/relay calls fail.",
       );
     }
   }

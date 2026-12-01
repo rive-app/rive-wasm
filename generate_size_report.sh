@@ -27,5 +27,6 @@ report_size() {
 report_size npm/canvas_advanced/rive.wasm canvas
 report_size npm/webgl2_advanced/rive.wasm webgl
 report_size npm/canvas_advanced_lite/rive.wasm lite
+report_size npm/webgpu_advanced/rive.wasm webgpu
 
 popd

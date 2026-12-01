@@ -1,0 +1,45 @@
+{
+  "name": "@rive-app/webgpu",
+  "version": "2.37.0",
+  "description": "Experimental: Rive web runtime with the WebGPU renderer, using threads on cross-origin isolated pages. Rive is an agent-native 2D and 3D engine for games, apps, and interactive UI.",
+  "main": "rive.js",
+  "homepage": "https://rive.app",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/rive-app/rive-wasm/tree/master/js"
+  },
+  "keywords": [
+    "rive",
+    "animation",
+    "interactive",
+    "ui",
+    "game-engine",
+    "graphics"
+  ],
+  "author": "Rive",
+  "contributors": [
+    "Luigi Rosso <luigi@rive.app> (https://rive.app)",
+    "Phil Chung <phil@rive.app> (https://rive.app)",
+    "Zach Plata <zach@rive.app> (https://rive.app)",
+    "Chris Dalton <chris@rive.app> (https://rive.app)",
+    "Hernan Torrisi <hernan@rive.app> (https://rive.app)"
+  ],
+  "license": "MIT",
+  "files": [
+    "rive.js",
+    "rive.wasm",
+    "rive_threads.wasm",
+    "rive.js.map",
+    "rive.d.ts",
+    "rive_advanced.mjs.d.ts",
+    "runtimeLoader.d.ts",
+    "utils",
+    "semantics"
+  ],
+  "typings": "rive.d.ts",
+  "dependencies": {},
+  "browser": {
+    "fs": false,
+    "path": false
+  }
+}

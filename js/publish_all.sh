@@ -8,7 +8,21 @@ set -e
 # A rerun after a partial release skips what already went out, and a transient
 # provenance or registry error gets another try.
 publish() {
-    local spec="$(node -p "require('./package.json').name")@$(node -p "require('./package.json').version")"
+    local name="$(node -p "require('./package.json').name")"
+    # Private packages are build output for another package, not releases.
+    if [ "$(node -p "require('./package.json').private === true")" = "true" ]; then
+        echo "$name is private; not publishing"
+        return 0
+    fi
+    local spec="$name@$(node -p "require('./package.json').version")"
+    # A package's first version is published by hand, which sets up its npm
+    # access, so a package not on npm yet is skipped rather than failing the
+    # release after the others went out.
+    local view
+    if ! view="$(npm view "$name" name 2>&1)" && grep -q E404 <<< "$view"; then
+        echo "::warning::$name is not on npm yet; publish its first version by hand"
+        return 0
+    fi
     for attempt in 1 2 3; do
         if npm view "$spec" version > /dev/null 2>&1; then
             echo "$spec is already published"

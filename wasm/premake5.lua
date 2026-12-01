@@ -2,7 +2,8 @@ dofile('rive_build_config.lua')
 
 -- Canvas 2D replay drops ore work, so its sessions record none. Workspace scope,
 -- as it changes the session layout; tools builds that embed this have ore backends.
-if not _OPTIONS['with-canvas-2d'] and (_OPTIONS['renderer'] or 'c2d') ~= 'webgl2' then
+local replaysOre = { webgl2 = true, webgpu = true }
+if not _OPTIONS['with-canvas-2d'] and not replaysOre[_OPTIONS['renderer'] or 'c2d'] then
     defines({ 'RIVE_DEFERRED_NO_ORE' })
 end
 
@@ -30,8 +31,9 @@ RIVE_PLS_DIR = os.isdir('../../runtime/renderer') and '../../runtime/renderer'
 local rendererOption = _OPTIONS['renderer'] or 'c2d'
 RIVE_WITH_CANVAS_2D = rendererOption == 'c2d' or rendererOption == 'c2d_only'
 RIVE_WITH_WEBGL2 = rendererOption == 'webgl2' or rendererOption == 'c2d'
+RIVE_WITH_WEBGPU = rendererOption == 'webgpu'
 
-if RIVE_WITH_WEBGL2 then
+if RIVE_WITH_WEBGL2 or RIVE_WITH_WEBGPU then
     dofile(RIVE_PLS_DIR .. '/premake5_pls_renderer.lua')
 end
 
@@ -353,6 +355,7 @@ do
             if _OPTIONS['wasm_threads'] then
                 linkoptions({
                     -- After webgl2_renderer.js, whose makeRenderer it wraps.
+                    '--pre-js ' .. path.getabsolute('./js/webgl2_replay_worker.js'),
                     '--pre-js ' .. path.getabsolute('./js/replay_worker.js'),
                 })
             end
@@ -369,6 +372,31 @@ do
         end
     end
 
+    if RIVE_WITH_WEBGPU then
+        -- Standalone WebGPU: the page requests the device, the module draws
+        -- into the canvas's current texture and exposes it to scripts.
+        defines({ 'RIVE_WEBGPU_RENDERER' })
+        includedirs({ RIVE_PLS_DIR .. '/include' })
+        links({ 'rive_pls_renderer' })
+        buildoptions({ '--use-port=' .. RIVE_EMDAWNWEBGPU_PORT })
+        linkoptions({
+            '--use-port=' .. RIVE_EMDAWNWEBGPU_PORT,
+            '--oformat=js',
+            '--pre-js ' .. path.getabsolute('./js/webgpu_renderer.js'),
+            '-o ' .. path.getabsolute(RIVE_BUILD_OUT) .. '/webgpu_advanced.mjs',
+        })
+        if _OPTIONS['wasm_threads'] then
+            linkoptions({
+                -- After webgpu_renderer.js, whose makeRenderer it wraps.
+                '--pre-js ' .. path.getabsolute('./js/webgpu_replay_worker.js'),
+                '--pre-js ' .. path.getabsolute('./js/replay_worker.js'),
+            })
+        end
+        finalizeGlue('webgpu_advanced.mjs')
+        targetname('webgpu_advanced')
+        targetextension('.mjs')
+    end
+
     filter({})
 end
 
@@ -379,6 +407,7 @@ newoption({
         { 'c2d', 'Canvas2D, delegating what it cannot draw to an internal WebGL2' },
         { 'c2d_only', 'Canvas2D alone, some features unsupported' },
         { 'webgl2', 'WebGL2' },
+        { 'webgpu', 'WebGPU, through emdawnwebgpu' },
     },
     default = 'c2d',
 })

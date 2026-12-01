@@ -1,12 +1,13 @@
 {
   "name": "rive-wasm-browser-tests",
   "private": true,
-  "description": "Browser tests for the webgl2-threads build, which jest cannot load.",
+  "description": "Browser tests for the builds jest cannot load (webgl2-threads, webgpu).",
   "type": "module",
   "scripts": {
-    "test": "playwright-core install chromium-headless-shell && node replay_resize.mjs"
+    "test": "playwright-core install chromium-headless-shell && node replay_resize.mjs && playwright test"
   },
   "devDependencies": {
+    "@playwright/test": "1.63.0",
     "playwright-core": "^1.63.0"
   }
 }

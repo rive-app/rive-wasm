@@ -1,0 +1,11 @@
+<Rive version="1" kind="fragment">
+    <!-- Static: one 256x256 RGBA image drawn 1:1 over a coloured board, so a
+         premultiplication or colour difference shows in the blended pixels. -->
+    <Artboard width="256" height="256" name="Main" id="0:2">
+        <Fill name="Background">
+            <SolidColor colorValue="FF406080" name="Color"/>
+        </Fill>
+        <Image x="128" y="128" originX="0.5" originY="0.5" assetId="0:60" name="lowAlpha" id="0:10"/>
+    </Artboard>
+    <ImageAsset file="low_alpha.png" name="low_alpha.png" id="0:60"/>
+</Rive>

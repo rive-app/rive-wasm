@@ -8,7 +8,7 @@ set -e
 # -r <targets> For local dev. Comma-separated list of targets to build.
 #             Skips all fallback WASM builds and only compiles the specified targets.
 #             Available: canvas, canvas-lite, canvas-single, webgl2,
-#             webgl2-threads (which needs webgl2 built as well)
+#             webgl2-threads (which needs webgl2 built as well), webgpu
 # -s          Stage flavors already built by build_flavor.sh instead of
 #             building them.
 WASM_CONFIG=release
@@ -63,30 +63,31 @@ verify_fallback() {
     python3 ./verify_fallback_abi.py "$pkg/rive.wasm" "$pkg/rive_fallback.wasm"
 }
 
-rm -f ../js/npm/canvas_advanced/*.mjs
-rm -f ../js/npm/canvas_advanced/*.wasm
-
-rm -f ../js/npm/canvas_advanced_lite/*.mjs
-rm -f ../js/npm/canvas_advanced_lite/*.wasm
-
-rm -f ../js/npm/canvas_advanced_single/*.mjs
-
-rm -f ../js/npm/canvas/*.mjs
-rm -f ../js/npm/canvas/*.wasm
-
-rm -f ../js/npm/canvas_lite/*.mjs
-rm -f ../js/npm/canvas_lite/*.wasm
-
-rm -f ../js/npm/canvas_single/*.mjs
-
-rm -f ../js/npm/webgl2_advanced/*.mjs
-rm -f ../js/npm/webgl2_advanced/*.wasm
-
-rm -f ../js/npm/webgl2/*.mjs
-rm -f ../js/npm/webgl2/*.wasm
-
-rm -f ../js/npm/webgl2_threads/*.mjs
-rm -f ../js/npm/webgl2_threads/*.wasm
+# Each target clears only what it stages, so a -r build leaves the other
+# packages' wasm in place.
+if target_enabled "canvas"; then
+    rm -f ../js/npm/canvas_advanced/*.mjs ../js/npm/canvas_advanced/*.wasm
+    rm -f ../js/npm/canvas/*.mjs ../js/npm/canvas/*.wasm
+fi
+if target_enabled "canvas-lite"; then
+    rm -f ../js/npm/canvas_advanced_lite/*.mjs ../js/npm/canvas_advanced_lite/*.wasm
+    rm -f ../js/npm/canvas_lite/*.mjs ../js/npm/canvas_lite/*.wasm
+fi
+if target_enabled "canvas-single"; then
+    rm -f ../js/npm/canvas_advanced_single/*.mjs
+    rm -f ../js/npm/canvas_single/*.mjs
+fi
+if target_enabled "webgl2"; then
+    rm -f ../js/npm/webgl2_advanced/*.mjs ../js/npm/webgl2_advanced/*.wasm
+    rm -f ../js/npm/webgl2/*.mjs ../js/npm/webgl2/*.wasm
+fi
+if target_enabled "webgl2-threads"; then
+    rm -f ../js/npm/webgl2_threads/*.mjs ../js/npm/webgl2_threads/*.wasm
+fi
+if target_enabled "webgpu"; then
+    rm -f ../js/npm/webgpu_advanced/*.mjs ../js/npm/webgpu_advanced/*.wasm
+    rm -f ../js/npm/webgpu/*.mjs ../js/npm/webgpu/*.wasm
+fi
 
 mkdir -p ../js/npm/canvas
 mkdir -p ../js/npm/canvas_lite
@@ -97,6 +98,8 @@ mkdir -p ../js/npm/canvas_advanced_single
 mkdir -p ../js/npm/webgl2
 mkdir -p ../js/npm/webgl2_advanced
 mkdir -p ../js/npm/webgl2_threads
+mkdir -p ../js/npm/webgpu
+mkdir -p ../js/npm/webgpu_advanced
 
 if [ "$INCREMENTAL" -eq 0 ] && [ "$PREBUILT" -eq 0 ]; then
     echo
@@ -166,4 +169,17 @@ if target_enabled "webgl2-threads"; then
         cp ../js/npm/webgl2/rive_fallback.wasm ../js/npm/webgl2_threads/rive_fallback.wasm
     fi
     verify_fallback webgl2_threads
+fi
+
+# No build without SIMD: every browser with WebGPU runs wasm SIMD.
+if target_enabled "webgpu"; then
+    build webgpu_advanced
+    build webgpu_threads
+    cp build/webgpu_advanced/bin/${WASM_CONFIG}/webgpu_advanced.mjs ../js/npm/webgpu_advanced/webgpu_advanced.mjs
+    cp build/webgpu_advanced/bin/${WASM_CONFIG}/webgpu_advanced.wasm ../js/npm/webgpu_advanced/rive.wasm
+    cp ../js/src/rive_advanced.mjs.d.ts ../js/npm/webgpu_advanced/rive_advanced.mjs.d.ts
+    # Pages that cannot run threads load webgpu_advanced's build.
+    cp build/webgpu_advanced/bin/${WASM_CONFIG}/webgpu_advanced.wasm ../js/npm/webgpu/rive.wasm
+    cp build/webgpu_threads/bin/${WASM_CONFIG}/webgpu_advanced.mjs ../js/npm/webgpu/webgpu_threads.mjs
+    cp build/webgpu_threads/bin/${WASM_CONFIG}/webgpu_advanced.wasm ../js/npm/webgpu/rive_threads.wasm
 fi

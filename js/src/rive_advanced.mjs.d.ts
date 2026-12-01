@@ -22,6 +22,17 @@ interface RiveOptions {
 declare function Rive(options?: RiveOptions): Promise<RiveCanvas>;
 export default Rive;
 
+/**
+ * The WebGPU device the webgpu build draws with. It is the `GPUDevice` type
+ * when the project has WebGPU typings (such as `@webgpu/types`), and otherwise
+ * only the members listed here.
+ */
+export type WebGPUDevice = typeof globalThis extends {
+  GPUDevice: { prototype: infer Device };
+}
+  ? Device
+  : { readonly lost: Promise<unknown>; destroy(): void };
+
 /** Resolved script fetch options; see RuntimeLoader.setScriptFetch. */
 export interface ScriptFetchConfig {
   proxyUrl: string | null;
@@ -89,11 +100,19 @@ export interface RiveCanvas {
   makeDeferredSession?(): DeferredSession | undefined;
 
   /**
+   * Resolves with the WebGPU device that renderers made from now on draw
+   * with. The module requests it before it resolves, so awaiting
+   * this is only needed after a device loss, before making a new renderer.
+   * Rejects if no replacement device could be had. Only in the webgpu builds.
+   */
+  initWebGPU?(): Promise<WebGPUDevice>;
+
+  /**
    * @experimental Lets deferred renderers replay on one worker shared by the
-   * page. Only in the threaded webgl2 build; call it before loading files, so
-   * their images reach the worker too.
+   * page. Only in the threaded webgl2 and webgpu builds; call it before
+   * loading files, so their images reach the worker too.
    *
-   * @returns false where the browser cannot draw WebGL2 on a transferred canvas
+   * @returns false where the browser cannot draw on a transferred canvas
    */
   enableReplayWorker?(): boolean;
 
@@ -108,7 +127,7 @@ export interface RiveCanvas {
   /**
    * @experimental Enables scripts' fetch() for every file, or disables it
    * with null. Only in builds with script networking (the threaded webgl2
-   * build), so always feature-detect it. Use RuntimeLoader.setScriptFetch.
+   * build and the webgpu builds), so always feature-detect it. Use RuntimeLoader.setScriptFetch.
    */
   configureScriptFetch?(options: ScriptFetchConfig | null): void;
 
@@ -277,23 +296,28 @@ export declare class DeferredSession {
 
 export interface RendererOptions {
   /**
-   * @experimental (WebGL2 only) Renders with inkbleed antialiasing instead of MSAA, which
+   * @experimental (WebGL2 and WebGPU) Renders with inkbleed antialiasing instead of MSAA, which
    * disables the canvas's native MSAA. Fills that don't use the clockwise fill rule are
    * converted to clockwise on a best-effort basis
    */
   inkbleed?: boolean;
   /**
-   * @experimental (webgl2-threads only) Hands the canvas to the replay worker,
+   * @experimental (webgl2-threads and webgpu only) Hands the canvas to the replay worker,
    * once `enableReplayWorker()` has succeeded. The renderer then replays only
    * deferred sessions. A canvas handed over before keeps going to the worker.
    */
   replayWorker?: boolean;
   /**
-   * @experimental (webgl2-threads only) Called when the replay worker
+   * @experimental (webgl2-threads and webgpu only) Called when the replay worker
    * restores the renderer's lost context, so an idle instance still draws
    * and notices it.
    */
   onContextRestored?: () => void;
+  /**
+   * (webgpu only) Called when the renderer shrinks the canvas because the
+   * device can't draw it at its size, with the size it had.
+   */
+  onCanvasSizeLimited?: (width: number, height: number) => void;
 }
 
 /**
@@ -362,8 +386,8 @@ export declare class RendererWrapper {
    */
   deferredActive?(): boolean;
   /**
-   * @experimental (WebGL2 only) Toggles inkbleed antialiasing. Absent on renderers that
-   * cannot inkbleed (an offscreen renderer, or a non-WebGL2 build).
+   * @experimental (WebGL2 and WebGPU) Toggles inkbleed antialiasing. Absent on renderers
+   * that cannot inkbleed (an offscreen renderer, or a canvas build).
    *
    * @returns false if inkbleed was requested but the canvas context does not support it
    */

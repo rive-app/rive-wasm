@@ -96,6 +96,7 @@ function load(): Harness {
   };
   const source =
     glue("animation_callback_handler.js") +
+    glue("webgl2_replay_worker.js") +
     glue("replay_worker.js") +
     "\nreturn AnimationCallbackHandler;";
   const AnimationCallbackHandler = new Function(

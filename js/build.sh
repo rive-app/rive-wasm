@@ -16,7 +16,7 @@ set -e
 #               Skips all fallback WASM builds and only compiles + bundles the
 #               specified targets. Faster iteration when testing a single package.
 #               Available targets: canvas, canvas-lite, canvas-single, webgl2,
-#               webgl2-threads (which needs webgl2 built as well)
+#               webgl2-threads (which needs webgl2 built as well), webgpu
 #               Usage: ./build.sh -r canvas,webgl2
 #
 #   -s          Packs WASM already built by wasm/build_flavor.sh instead of

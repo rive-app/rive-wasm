@@ -1,0 +1,45 @@
+<Rive version="1" kind="fragment">
+    <Artboard width="400" height="400" name="Main" id="0:1">
+        <Fill name="Background"><SolidColor colorValue="FF202020" name="Bg"/></Fill>
+
+        <!-- 1: GPU canvas, drawn at (20,20)-(180,180), orange -->
+        <ScriptedDrawable x="20" y="20" scriptAssetId="0:80" name="GpuSolid" id="0:11"/>
+
+        <!-- 2: embedded image fill, centre (300,100) -->
+        <Shape x="300" y="100" name="imgRect" id="0:20">
+            <Rectangle width="160" height="160" name="Path"/>
+            <Fill name="Fill">
+                <PaintImage imageAssetId="0:201" name="Stripes Paint" id="0:21"/>
+                <SolidColor colorValue="FFFFFFFF" name="Base"/>
+            </Fill>
+        </Shape>
+
+        <!-- 3: yellow square masked by a circle (source), centre (100,300) -->
+        <Node x="0" y="0" name="Masked" id="0:30">
+            <Shape x="100" y="300" name="YellowSquare" id="0:31">
+                <Rectangle width="160" height="160" name="Path"/>
+                <Fill name="Fill"><SolidColor colorValue="FFFFFF00" name="C"/></Fill>
+            </Shape>
+            <LayerMask sourceId="0:33" name="Mask" id="0:32"/>
+        </Node>
+        <Shape x="100" y="300" name="MaskCircle" id="0:33">
+            <Ellipse width="160" height="160" name="Path"/>
+            <Fill name="Fill"><SolidColor colorValue="FFFFFFFF" name="C"/></Fill>
+        </Shape>
+
+        <!-- 4: nested artboard with BitmapCache, spans (220,220)-(380,380) -->
+        <NestedArtboard artboardId="0:50" x="220" y="220" name="CacheNest" id="0:40"/>
+    </Artboard>
+
+    <Artboard isComponent="true" width="160" height="160" name="Tilted" id="0:50">
+        <BitmapCache name="Cache" id="0:51"/>
+        <Shape x="80" y="80" rotation="0.4" name="Mag" id="0:52">
+            <Rectangle width="100" height="100" name="Path"/>
+            <Fill name="Fill"><SolidColor colorValue="FFFF00FF" name="C"/></Fill>
+        </Shape>
+    </Artboard>
+    <ComponentAsset artboardId="0:50" name="Tilted"/>
+
+    <ScriptAsset file="solid.luau" name="solid" id="0:80"/>
+    <ImageAsset file="stripes.png" name="stripes" id="0:201"/>
+</Rive>

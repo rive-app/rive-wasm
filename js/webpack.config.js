@@ -13,6 +13,8 @@ const highLevelPlugins = (dir) => [
   new webpack.DefinePlugin({
     "import.meta.url":
       "(typeof self !== 'undefined' && self.location ? self.location.href : '')",
+    // RuntimeLoader checks for WebGPU before loading this package's wasm.
+    RIVE_NEEDS_WEBGPU: JSON.stringify(dir === "webgpu"),
   }),
   new FileManagerPlugin({
     events: {
@@ -50,7 +52,7 @@ const highLevelPlugins = (dir) => [
   }),
 ];
 
-// Only webgl2-threads bundles a threaded build.
+// Only webgl2-threads and webgpu bundle a threaded build.
 const noThreads = { "./rive_threads.mjs": false };
 
 // Uses canvas_advanced with an externally loaded wasm file.
@@ -246,14 +248,40 @@ const webgl2Threads = {
   plugins: highLevelPlugins("webgl2_threads"),
 };
 
+// WebGPU, threaded on a cross origin isolated page like webgl2-threads, with
+// webgpu_advanced's build for pages that cannot run threads.
+const webgpu = {
+  ...webgl2,
+  resolve: {
+    ...webgl2.resolve,
+    alias: {
+      "./rive_advanced.mjs": path.resolve(
+        __dirname,
+        "npm/webgpu_advanced/webgpu_advanced.mjs"
+      ),
+      "./rive_threads.mjs": path.resolve(
+        __dirname,
+        "npm/webgpu/webgpu_threads.mjs"
+      ),
+      "package.json": path.resolve(__dirname, "npm/webgpu/package.json"),
+    },
+  },
+  output: {
+    ...webgl2.output,
+    path: path.resolve(__dirname, "npm/webgpu"),
+  },
+  plugins: highLevelPlugins("webgpu"),
+};
+
 // Maps target names (passed via --env targets=... or npm run build:targets) to webpack configs.
-// Available targets: canvas, canvas-lite, canvas-single, webgl2, webgl2-threads
+// Available targets: canvas, canvas-lite, canvas-single, webgl2, webgl2-threads, webgpu
 const TARGET_CONFIGS = {
   "canvas": canvas,
   "canvas-lite": canvasLite,
   "canvas-single": canvasSingle,
   "webgl2": webgl2,
   "webgl2-threads": webgl2Threads,
+  "webgpu": webgpu,
 };
 
 module.exports = (env = {}) => {
@@ -269,5 +297,6 @@ module.exports = (env = {}) => {
         canvasLite,
         webgl2,
         webgl2Threads,
+        webgpu,
       ];
 };

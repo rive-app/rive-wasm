@@ -1,0 +1,4 @@
+name: cache_tint
+logs:
+  file: build/rive.log
+  problems: build/problems.log

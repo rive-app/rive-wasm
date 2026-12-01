@@ -1606,7 +1606,7 @@ export interface RiveParameters {
   autoplay?: boolean;
   useOffscreenRenderer?: boolean;
   /**
-   * @experimental (WebGL2 only) Renders with inkbleed antialiasing instead of MSAA, which
+   * @experimental (WebGL2 and WebGPU) Renders with inkbleed antialiasing instead of MSAA, which
    * disables the canvas's native MSAA. Fills that don't use the clockwise fill rule are
    * converted to clockwise on a best-effort basis. Toggle it later
    * with `rive.inkbleed`, which only works if enabled here.
@@ -1729,11 +1729,13 @@ export interface RiveParameters {
   /**
    * @experimental This API is early and may encounter breaking behavior change without a major version bump
    *
-   * With `enableGPUCanvas`, on `@rive-app/webgl2-threads` loaded threaded, the
-   * canvas moves to a worker shared by every instance on the page, which replays
-   * each frame while this instance records the next. Set false to keep this
-   * instance's rendering on the page's thread. Has no effect where the worker is
-   * unavailable. True by default; see also {@link RuntimeLoader.setReplayWorker}.
+   * With `enableGPUCanvas`, on `@rive-app/webgl2-threads`, or `@rive-app/webgpu`
+   * after `RuntimeLoader.setReplayWorker(true)`, loaded threaded, the canvas
+   * moves to a worker shared by every instance on the page, which replays each frame while this instance records the next.
+   * Set false to keep this instance's rendering on the page's thread. Has no
+   * effect where the worker is unavailable, including pages that turned it
+   * off with {@link RuntimeLoader.setReplayWorker}, which `@rive-app/webgpu`
+   * does by default. True by default.
    *
    * A canvas handed to the worker stays there: its `width` and `height` still
    * work, but it can no longer give out a context of its own.
@@ -1887,7 +1889,8 @@ export interface RiveFileParameters {
    * @experimental The Rive Relay namespace this file's scripts reach with
    * `rive/relay`, in place of the page's (see {@link RuntimeLoader.setRelay}),
    * so files on one page can each reach their own. Fixed at import. Only
-   * `@rive-app/webgl2-threads` running its threaded build has Rive Relay;
+   * `@rive-app/webgl2-threads` running its threaded build, and
+   * `@rive-app/webgpu`, have Rive Relay;
    * elsewhere this warns and the file's Relay calls fail.
    */
   relay?: RelayOptions;
@@ -2566,6 +2569,26 @@ export class Rive {
   // Keep a local value of the device pixel ratio used in rendering and canvas/artboard resizing
   private _devicePixelRatioUsed = 1;
 
+  // The canvas size the renderer shrank the canvas to, and by how much.
+  private _sizeLimitedCanvas: {
+    width: number;
+    height: number;
+    scale: number;
+  } | null = null;
+
+  // Canvas pixels per CSS pixel: the device pixel ratio, times the renderer's
+  // shrink while the canvas keeps the size it was shrunk to.
+  private get canvasPixelRatio(): number {
+    const limited = this._sizeLimitedCanvas;
+    const scale =
+      limited &&
+      limited.width === this.canvas?.width &&
+      limited.height === this.canvas?.height
+        ? limited.scale
+        : 1;
+    return this._devicePixelRatioUsed * scale;
+  }
+
   // Whether the canvas element's size is 0
   private _hasZeroSize = false;
 
@@ -2899,8 +2922,18 @@ export class Rive {
     this.readyForPlaying = false;
     this.lastRenderTime = 0;
 
-    // Ensure the runtime is loaded
+    // Ensure the runtime is loaded. On WebGPU, also wait for a device, which
+    // is replaced asynchronously after the last one was lost; a failure
+    // surfaces when the renderer is made.
     RuntimeLoader.awaitInstance()
+      .then((runtime) =>
+        runtime.initWebGPU
+          ? runtime.initWebGPU().then(
+              () => runtime,
+              () => runtime,
+            )
+          : runtime,
+      )
       .then((runtime) => {
         if (this.destroyed) {
           return;
@@ -2913,6 +2946,10 @@ export class Rive {
         // bound to the previous file's state machines (no-op on first construct).
         this.cleanupSemantics();
         this.deleteRiveRenderer();
+
+        // Read before making the renderer: a WebGPU canvas with no size comes
+        // back from it 1x1.
+        const unsized = !(this.canvas.width || this.canvas.height);
 
         // Get the canvas where you want to render the animation and create a renderer
         if (this.enablePerfMarks) performance.mark('rive:make-renderer:start');
@@ -2927,8 +2964,10 @@ export class Rive {
               // An immediate file would only re-import for the worker.
               replayWorker:
                 this.deferredRenderer &&
-                this.useReplayWorker &&
-                (this.riveFile?.deferredRequested ?? true),
+                (this.riveFile?.deferredRequested ?? true) &&
+                this.useReplayWorker,
+              onCanvasSizeLimited: (width: number, height: number) =>
+                this.followRendererResize(width, height),
               // Draws notice a restored context, so one has to be scheduled.
               onContextRestored: () => {
                 this.removeFromSettledInstances();
@@ -2943,7 +2982,11 @@ export class Rive {
           }
         } catch (e) {
           console.error(e);
-          throw new RiveError("Unable to create the renderer, your environment may not support WebGL. Try the @rive-app/canvas runtime as an alternative.");
+          throw new RiveError(
+            this.runtime.initWebGPU
+              ? "Unable to create the renderer, your environment may not support WebGPU. Try the @rive-app/webgl2 runtime as an alternative."
+              : "Unable to create the renderer, your environment may not support WebGL. Try the @rive-app/canvas runtime as an alternative.",
+          );
         }
         if (this._inkbleedCapable) {
           this.applyInkbleed();
@@ -2955,7 +2998,7 @@ export class Rive {
 
         // Initial size adjustment based on devicePixelRatio if no width/height are
         // specified explicitly
-        if (!(this.canvas.width || this.canvas.height)) {
+        if (unsized) {
           this.resizeDrawingSurfaceToCanvas();
         }
 
@@ -3586,6 +3629,29 @@ export class Rive {
     }
   }
 
+  // The renderer shrank the canvas from width x height because it can't draw
+  // it at that size (WebGPU, past the device's texture limit). Bounds taken
+  // from the canvas follow, so the artboard is laid out for the size drawn.
+  private followRendererResize(width: number, height: number): void {
+    // Measured against the size asked for, so repeated shrinks don't compound.
+    this._sizeLimitedCanvas = {
+      width: this.canvas.width,
+      height: this.canvas.height,
+      scale: this.canvas.width / width,
+    };
+    this._overlayTransformDirty = true;
+    this.reportDisplayScale();
+    if (!this._layout) {
+      return;
+    }
+    const { minX, minY, maxX, maxY } = this._layout;
+    if (minX === 0 && minY === 0 && maxX === width && maxY === height) {
+      this.resizeToCanvas();
+      this._currentCanvasWidth = this.canvas.width;
+      this._currentCanvasHeight = this.canvas.height;
+    }
+  }
+
   private _canvasSizeChanged(): boolean {
     let changed = false;
     if (this.canvas) {
@@ -3840,14 +3906,14 @@ export class Rive {
               maxY: this._layout.maxY,
             },
             this.artboard.bounds,
-            this._devicePixelRatioUsed * this._layout.layoutScaleFactor,
+            this.canvasPixelRatio * this._layout.layoutScaleFactor,
           );
           this._overlayTransformDirty = false;
         }
         this._accessibilityOverlay!.update(
           this._semanticTree,
           forwardMat,
-          this._devicePixelRatioUsed,
+          this.canvasPixelRatio,
           this.artboard.bounds,
           overlayChange,
         );
@@ -4082,7 +4148,7 @@ export class Rive {
         maxY: _layout.maxY,
       },
       artboard.bounds,
-      this._devicePixelRatioUsed * _layout.layoutScaleFactor,
+      this.canvasPixelRatio * _layout.layoutScaleFactor,
     );
   }
 
@@ -4527,9 +4593,10 @@ export class Rive {
     if (this.canvas instanceof HTMLCanvasElement && !!window) {
       const { width, height } = this.canvas.getBoundingClientRect();
       const dpr = customDevicePixelRatio || window.devicePixelRatio || 1;
-      this.devicePixelRatioUsed = dpr;
       this.canvas.width = dpr * width;
       this.canvas.height = dpr * height;
+      // After sizing, so the scale it reports reads the canvas's new size.
+      this.devicePixelRatioUsed = dpr;
       this._needsRedraw = true;
       this.resizeToCanvas();
 
@@ -5282,7 +5349,7 @@ export class Rive {
   }
 
   /**
-   * @experimental (WebGL2 only) Whether inkbleed antialiasing is in effect. Can only be
+   * @experimental (WebGL2 and WebGPU) Whether inkbleed antialiasing is in effect. Can only be
    * turned on if `enableInkbleed: true` was passed at construction.
    */
   public get inkbleed(): boolean {
@@ -5329,7 +5396,7 @@ export class Rive {
   // it every frame.
   private reportDisplayScale(): void {
     this.file?.displayScale(
-      this._devicePixelRatioUsed * this._layout.layoutScaleFactor,
+      this.canvasPixelRatio * this._layout.layoutScaleFactor,
     );
   }
 

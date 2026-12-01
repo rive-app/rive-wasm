@@ -23,6 +23,14 @@ jobs:
         run: cd js && npm install
       - name: Setup Ninja
         uses: seanmiddleditch/gha-setup-ninja@master
+      # The webgpu flavors compile their shaders to SPIR-V (glslang), then to
+      # WGSL (naga).
+      - name: Install glslang
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq glslang-tools
+      - name: Install Rust (for naga)
+        uses: dtolnay/rust-toolchain@stable
+      - name: Install naga
+        run: cargo install naga-cli
       - name: Build
         env:
           PAT_GITHUB: ${{ secrets.PAT_GITHUB }}

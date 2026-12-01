@@ -60,6 +60,8 @@ node_modules
 /js/npm/webgl_advanced/webgl_advanced.mjs
 /js/npm/webgl2_advanced/webgl2_advanced.mjs
 /js/npm/webgl2_threads/webgl2_threads.mjs
+/js/npm/webgpu_advanced/webgpu_advanced.mjs
+/js/npm/webgpu/webgpu_threads.mjs
 /js/examples/**/package-lock.json
 /wasm/examples/**/package-lock.json
 /wasm/examples/**/docs

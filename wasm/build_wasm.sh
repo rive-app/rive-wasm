@@ -100,6 +100,14 @@ while getopts "clswtmnr:" flag; do
             # with_rive_canvas brings in the ore GL backend and the deferred
             # host layer for the synchronous deferred renderer.
             RENDERER_FLAGS="--renderer=webgl2 --no-rive-decoders --with_rive_canvas "
+        elif [ "${OPTARG}" = "webgpu" ]; then
+            # The ore WebGPU backend and the renderer's WGSL shaders, no GL.
+            # EMDAWNWEBGPU_PORT is the path to a local emdawnwebgpu.port.py;
+            # without it emcc downloads Dawn's release package.
+            RENDERER_FLAGS="--renderer=webgpu --no-rive-decoders --with_rive_canvas --with-webgpu --webgpu-version=2 --no_gl "
+            if [ -n "${EMDAWNWEBGPU_PORT:-}" ]; then
+                RENDERER_FLAGS+="--emdawnwebgpu_port=${EMDAWNWEBGPU_PORT} "
+            fi
         elif [ "${OPTARG}" = "c2d" ]; then
             # Images decode in JS, so the renderer's built-in decoding is
             # unreachable here and its symbols would go unresolved.
