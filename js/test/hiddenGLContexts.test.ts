@@ -214,7 +214,8 @@ describe("webgl2 build: shared offscreen context", () => {
     // Released before its replacement was created.
     expect(maxLiveHidden).toBe(1);
     expect(GL.pinned()).not.toContain(probe);
-    expect(natives[0].nativeDelete).toHaveBeenCalledTimes(1);
+    // Three canvases and the shared context; the probe never gets one.
+    expect(natives).toHaveLength(4);
 
     const dom = contexts.filter((c) => domCanvases.has(c.canvas));
     expect(dom).toHaveLength(3);
@@ -222,25 +223,39 @@ describe("webgl2 build: shared offscreen context", () => {
     expect(dom.every((c) => !c.antialias)).toBe(true);
   });
 
-  test("keeps the first context when MSAA stays on", () => {
+  test("holds no hidden context or renderer without useOffscreenRenderer", () => {
+    init(MSAA);
+    Module.makeRenderer(domCanvas(), false);
+    Module.makeRenderer(domCanvas(), false);
+
+    // One probe, released before any canvas got a context.
+    expect(hidden()).toHaveLength(1);
+    expect(liveHidden()).toBe(0);
+    expect(GL.pinned()).not.toContain(hidden()[0]);
+    expect(natives).toHaveLength(2);
+    expect(contexts.filter((c) => domCanvases.has(c.canvas)).every((c) => c.antialias)).toBe(true);
+  });
+
+  test("keeps one live hidden context when MSAA stays on", () => {
     init(MSAA);
     Module.makeRenderer(domCanvas(), false);
     Module.makeRenderer(domCanvas(), true);
 
-    expect(hidden()).toHaveLength(1);
-    expect(hidden()[0].antialias).toBe(true);
-    expect(contexts.every(live)).toBe(true);
+    const [probe, offscreen] = hidden();
+    expect(hidden()).toHaveLength(2);
+    expect(probe.lost).toBe(true);
+    expect(offscreen.antialias).toBe(true);
+    expect(liveHidden()).toBe(1);
   });
 
-  test("throws without pinning the probe when the replacement fails", () => {
-    init(CHROME_METAL, 1);
+  test("throws without pinning anything when WebGL2 is unavailable", () => {
+    init(CHROME_METAL, 0);
 
     expect(() => Module.makeRenderer(domCanvas(), false)).toThrow(
       /Unable to create WebGL context/,
     );
-    expect(hidden()).toHaveLength(1);
-    expect(liveHidden()).toBe(0);
     expect(GL.pinned()).toEqual([]);
+    expect(natives).toHaveLength(0);
   });
 
   test("deleting a canvas renderer doesn't lose the caller's context", () => {

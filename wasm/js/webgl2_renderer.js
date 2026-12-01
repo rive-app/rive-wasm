@@ -166,61 +166,64 @@ Module["onRuntimeInitialized"] = function () {
     return renderer;
   }
 
-  // Only for canvases we created: a caller's canvas would keep handing back the
-  // lost context. Unreleased, it counts toward the page's context limit until GC.
-  function releaseHiddenGLRenderer(renderer) {
-    const gl = renderer._gl;
-    renderer.delete();
+  const noWebGLMessage =
+    "Unable to create WebGL context, your environment may not support WebGL. Try out @rive-app/canvas as an alternative.";
+
+  // Whether canvases should ask for "antialias:true". A canvas's context
+  // attributes are fixed by its first getContext(), so this is asked of a
+  // throwaway context once per page, before any real canvas gets one.
+  let _enableAntialiasCanvas = null;
+  function probeAntialiasCanvas() {
+    const probeCanvas = document.createElement("canvas");
+    probeCanvas.width = 1;
+    probeCanvas.height = 1;
+    const gl = probeCanvas.getContext("webgl2", riveContextAttributes(true, false));
+    if (!gl) {
+      throw noWebGLMessage;
+    }
+    const preferred = riveCanvasAntialiasPreferred(gl);
+    // Unreleased, it counts toward the page's context limit until GC.
     const ext = gl.getExtension("WEBGL_lose_context");
     ext && ext["loseContext"]();
+    return preferred;
+  }
+
+  // The shared context behind every useOffscreenRenderer instance, made the
+  // first time one is created.
+  function makeOffscreenGL() {
+    const offscreenCanvas = document.createElement("canvas");
+    offscreenCanvas.width = 1;
+    offscreenCanvas.height = 1;
+    const offscreenGL = makeGLRenderer(offscreenCanvas, _enableAntialiasCanvas);
+    if (!offscreenGL) {
+      throw noWebGLMessage;
+    }
+    const gl = offscreenGL._gl;
+    offscreenGL._hasPixelLocalStorage = Boolean(
+      gl.getExtension("WEBGL_shader_pixel_local_storage")
+    );
+    offscreenGL._maxRTSize = Math.min(
+      gl.getParameter(gl.MAX_RENDERBUFFER_SIZE),
+      gl.getParameter(gl.MAX_TEXTURE_SIZE)
+    );
+    return offscreenGL;
   }
 
   const makeRenderer = Module.makeRenderer;
   Module.makeRenderer = function (canvas, useOffScreenRenderer, options) {
     const inkbleed = !!(options && options["inkbleed"]);
-    if (!_offscreenGL) {
-      function MakeOffscreenGL(enableMSAA) {
-        const offscreenCanvas = document.createElement("canvas");
-        offscreenCanvas.width = 1;
-        offscreenCanvas.height = 1;
-        _offscreenGL = makeGLRenderer(offscreenCanvas, enableMSAA);
-        if (!_offscreenGL) {
-          return null;
-        }
-
-        _offscreenGL._hasPixelLocalStorage =
-          Boolean(_offscreenGL._gl.getExtension("WEBGL_shader_pixel_local_storage"));
-
-        _offscreenGL._maxRTSize = Math.min(
-          _offscreenGL._gl.getParameter(_offscreenGL._gl.MAX_RENDERBUFFER_SIZE),
-          _offscreenGL._gl.getParameter(_offscreenGL._gl.MAX_TEXTURE_SIZE)
-        );
-
-        _offscreenGL._enableAntialiasCanvas = riveCanvasAntialiasPreferred(_offscreenGL._gl);
-
-        return _offscreenGL;
-      }
-
-      _offscreenGL = MakeOffscreenGL(/*enableMSAA =*/true);
-      if (_offscreenGL && !_offscreenGL._enableAntialiasCanvas) {
-        // This browser prefers "antialias:false". Re-create the offscreen without MSAA.
-        releaseHiddenGLRenderer(_offscreenGL);
-        _offscreenGL = MakeOffscreenGL(/*enableMSAA =*/false);
-      }
-      if (!_offscreenGL) {
-        throw "Unable to create WebGL context, your environment may not support WebGL. Try out @rive-app/canvas as an alternative.";
-      }
+    if (_enableAntialiasCanvas === null) {
+      _enableAntialiasCanvas = probeAntialiasCanvas();
     }
     if (useOffScreenRenderer) {
+      if (!_offscreenGL) {
+        _offscreenGL = makeOffscreenGL();
+      }
       // No attachSession: offscreen renderers share one GL context across
       // canvases, which a session cannot record for.
       return new OffscreenRenderer(canvas);
     }
-    return makeGLRenderer(
-      canvas,
-      /*enableMSAA =*/ _offscreenGL._enableAntialiasCanvas,
-      inkbleed
-    );
+    return makeGLRenderer(canvas, _enableAntialiasCanvas, inkbleed);
   };
 
   const nativeDelete = Module["Artboard"]["prototype"]["delete"];
