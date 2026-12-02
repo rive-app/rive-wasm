@@ -5,7 +5,23 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/)
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [2.57.0](https://github.com/rive-app/rive-wasm/compare/2.56.0...2.57.0)
+## [2.57.1](https://github.com/rive-app/rive-wasm/compare/2.57.0...2.57.1)
+
+### Merged
+
+- fix(rive_core): let binds follow a view model reference changed during playback [`#16260`](https://github.com/rive-app/rive-wasm/pull/16260)
+- fix(wasm): keep script viewports inside their target where WebGPU requires it [`#16266`](https://github.com/rive-app/rive-wasm/pull/16266)
+- fix(ore): round WebGPU sample counts to 1 or 4 [`#16273`](https://github.com/rive-app/rive-wasm/pull/16273)
+- feat(cli): add an agent panel for local projects and remote drafts [`#16239`](https://github.com/rive-app/rive-wasm/pull/16239)
+- fix(ore): skip the draws of a WebGPU pipeline the browser rejected [`#16267`](https://github.com/rive-app/rive-wasm/pull/16267)
+
+### Commits
+
+- chore(downstream): advance submodule/refs [`ba2794b`](https://github.com/rive-app/rive-wasm/commit/ba2794bcdb63f6138ba847643cf3e7d0ac85fe7a)
+- chore(downstream): advance submodule/refs [`7e13530`](https://github.com/rive-app/rive-wasm/commit/7e1353002e754ff56495a30eafb10550475de154)
+- chore(downstream): advance submodule/refs [`f822279`](https://github.com/rive-app/rive-wasm/commit/f822279d43a12261fff3ad3a3467b09526f8f5f5)
+
+## [2.57.0](https://github.com/rive-app/rive-wasm/compare/2.56.0...2.57.0) - 2026-12-02
 
 ### Merged
 
@@ -16,6 +32,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Commits
 
+- chore: tag 2.57.0 [`8d9e5b8`](https://github.com/rive-app/rive-wasm/commit/8d9e5b88069886bf33914c3b351ae5c55267cda4)
 - chore(downstream): advance submodule/refs [`0390e4b`](https://github.com/rive-app/rive-wasm/commit/0390e4bb4896986b5b70e4f95016c8d889314bc9)
 - chore(downstream): advance submodule/refs [`0094263`](https://github.com/rive-app/rive-wasm/commit/009426318d1dd2320f77ed7cfb940694a1b61459)
 - chore(downstream): advance submodule/refs [`22e13d6`](https://github.com/rive-app/rive-wasm/commit/22e13d6e98e620fb820d02aebd27b479bbff36c8)
