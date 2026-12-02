@@ -97,11 +97,11 @@ export interface ScriptFetchOptions {
 }
 
 /**
- * @experimental Options for {@link RuntimeLoader.setRelay}.
+ * @experimental Options for {@link RuntimeLoader.setCloud}.
  */
-export interface RelayOptions {
+export interface CloudOptions {
   /**
-   * The Rive Relay engine's address, such as `https://relay.uat.rive.app`,
+   * The Rive Cloud engine's address, such as `https://cloud.uat.rive.app`,
    * with no query, fragment or credentials.
    */
   url: string;
@@ -121,7 +121,7 @@ export interface RelayOptions {
  * @internal A copy of `options`, as plain strings, which is what the runtime
  * is given.
  */
-export const relayOptions = (options: RelayOptions): RelayOptions => ({
+export const cloudOptions = (options: CloudOptions): CloudOptions => ({
   url: String(options.url),
   namespace: String(options.namespace),
   ...(options.signInUrl ? { signInUrl: String(options.signInUrl) } : {}),
@@ -225,8 +225,8 @@ export class RuntimeLoader {
   // Script fetch options, or null while disabled.
   private static scriptFetch: ScriptFetchOptions | null = null;
   private static warnedNoScriptFetch = false;
-  // Where scripts' rive/relay calls go, or null while they are off.
-  private static cloud: RelayOptions | null = null;
+  // Where scripts' rive/cloud calls go, or null while they are off.
+  private static cloud: CloudOptions | null = null;
   private static warnedNoCloud = false;
 
   // Error callbacks enqueued from .getInstance()
@@ -713,11 +713,11 @@ export class RuntimeLoader {
   }
 
   /**
-   * @experimental Lets scripts in Rive files use `rive/relay`, which talks to
-   * a Rive Relay namespace as this browser's player, or turns it off with
+   * @experimental Lets scripts in Rive files use `rive/cloud`, which talks to
+   * a Rive Cloud namespace as this browser's player, or turns it off with
    * `null`. Scripts get no other network access from this: that is
    * {@link RuntimeLoader.setScriptFetch}. Only scripts on the page's main
-   * thread can reach Relay, and only in `@rive-app/webgl2-threads` running
+   * thread can reach Cloud, and only in `@rive-app/webgl2-threads` running
    * its threaded build, or `@rive-app/webgpu`; elsewhere this warns once and
    * does nothing.
    *
@@ -727,20 +727,20 @@ export class RuntimeLoader {
    *
    * Off by default.
    */
-  public static setRelay(options: RelayOptions | null): void {
+  public static setCloud(options: CloudOptions | null): void {
     // The runtime checks both, as every host's does, and says why it refuses.
-    RuntimeLoader.cloud = options ? relayOptions(options) : null;
+    RuntimeLoader.cloud = options ? cloudOptions(options) : null;
     RuntimeLoader.applyCloud();
   }
 
   /**
-   * @internal Adds the endpoint a file's `relay` option names, for that file
+   * @internal Adds the endpoint a file's `cloud` option names, for that file
    * to own: the id to import it with, or 0 for the page's. Warns when the
-   * runtime refuses it or has no Rive Relay.
+   * runtime refuses it or has no Rive Cloud.
    */
   public static addFileCloud(
     runtime: rc.RiveCanvas,
-    cloud: RelayOptions | null,
+    cloud: CloudOptions | null,
   ): number {
     if (!cloud) {
       return 0;
@@ -749,17 +749,17 @@ export class RuntimeLoader {
       RuntimeLoader.warnNoCloud();
       return 0;
     }
-    const added = runtime.addScriptCloud(relayOptions(cloud));
+    const added = runtime.addScriptCloud(cloudOptions(cloud));
     if (added.refused) {
       console.warn(
-        `[Rive] relay: ${added.refused}. This file's rive/relay calls fail.`,
+        `[Rive] cloud: ${added.refused}. This file's rive/cloud calls fail.`,
       );
     }
     return added.id;
   }
 
-  // Gets the Relay options (null means off)
-  public static getRelay(): RelayOptions | null {
+  // Gets the Cloud options (null means off)
+  public static getCloud(): CloudOptions | null {
     return RuntimeLoader.cloud && { ...RuntimeLoader.cloud };
   }
 
@@ -767,9 +767,9 @@ export class RuntimeLoader {
     if (!RuntimeLoader.warnedNoCloud) {
       RuntimeLoader.warnedNoCloud = true;
       console.warn(
-        "[Rive] Rive Relay is only available in @rive-app/webgpu, and in " +
+        "[Rive] Rive Cloud is only available in @rive-app/webgpu, and in " +
           "@rive-app/webgl2-threads on a cross origin isolated page. " +
-          "Scripts' rive/relay calls fail.",
+          "Scripts' rive/cloud calls fail.",
       );
     }
   }
@@ -788,7 +788,7 @@ export class RuntimeLoader {
     const refused = runtime.configureScriptCloud(RuntimeLoader.cloud);
     if (refused) {
       console.warn(
-        `[Rive] setRelay: ${refused}. Scripts' rive/relay calls fail.`,
+        `[Rive] setCloud: ${refused}. Scripts' rive/cloud calls fail.`,
       );
     }
   }

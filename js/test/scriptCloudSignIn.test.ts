@@ -12,7 +12,7 @@ const source = fs.readFileSync(
   "utf8",
 );
 
-const SIGN_IN_KEY = "rive-relay-sign-in";
+const SIGN_IN_KEY = "rive-cloud-sign-in";
 
 const base64url = (bytes: Buffer): string =>
   bytes
@@ -162,19 +162,19 @@ function loadPage(
   // Starts a sign-in, as the runtime does with what the endpoint came with,
   // and waits for the page to leave, or for it to fail.
   const signIn = async (
-    relay: string,
+    url: string,
     namespace: string,
     provider = "rive",
     signInUrl = "",
   ) => {
-    cloud.signIn(1, relay, namespace, provider, signInUrl);
+    cloud.signIn(1, url, namespace, provider, signInUrl);
     for (let i = 0; i < 200 && !assigned.length && !failures.length; i++) {
       await new Promise((resolve) => setTimeout(resolve, 1));
     }
   };
-  // The credential a file's endpoint at `relay` comes with, or "".
-  const credentialFor = (relay: string, namespace: string) => {
-    Module.addScriptCloud({ url: relay, namespace });
+  // The credential a file's endpoint at `cloud` comes with, or "".
+  const credentialFor = (cloud: string, namespace: string) => {
+    Module.addScriptCloud({ url: cloud, namespace });
     return endpoints[endpoints.length - 1][3];
   };
   return {
@@ -190,13 +190,13 @@ function loadPage(
   };
 }
 
-const RELAY = "https://relay.rive.app";
+const CLOUD = "https://cloud.rive.app";
 const KEPT = {
   state: "s1",
   code_verifier: "v1",
   redirect_uri: "https://game.rive.to/play",
   ns: "ns_play",
-  engine_url: RELAY,
+  engine_url: CLOUD,
 };
 
 describe("signing in with Rive on the web", () => {
@@ -207,7 +207,7 @@ describe("signing in with Rive on the web", () => {
       null,
       new Map([["device", key]]),
     );
-    await page.signIn(RELAY, "ns_play");
+    await page.signIn(CLOUD, "ns_play");
     expect(page.failures).toEqual([]);
     expect(page.assigned.length).toBe(1);
     const to = new URL(page.assigned[0]);
@@ -215,9 +215,9 @@ describe("signing in with Rive on the web", () => {
     const kept = JSON.parse(page.storage.get(SIGN_IN_KEY)!);
     expect(Object.fromEntries(to.searchParams)).toEqual({
       response_type: "code",
-      client_id: "rive-relay",
+      client_id: "rive-cloud",
       redirect_uri: "https://game.rive.to/play",
-      scope: "relay:profile",
+      scope: "cloud:profile",
       state: kept.state,
       code_challenge: sha256(kept.code_verifier),
       code_challenge_method: "S256",
@@ -229,7 +229,7 @@ describe("signing in with Rive on the web", () => {
       code_verifier: kept.code_verifier,
       redirect_uri: "https://game.rive.to/play",
       ns: "ns_play",
-      engine_url: RELAY,
+      engine_url: CLOUD,
     });
     expect(kept.state.length).toBeGreaterThanOrEqual(22);
     expect(kept.code_verifier.length).toBeGreaterThanOrEqual(43);
@@ -239,14 +239,14 @@ describe("signing in with Rive on the web", () => {
     const page = loadPage("https://game.rive.to/play", null, new Map());
     const uat = "https://api.uat.rive.app/oauth2/v1/auth";
     page.Module.configureScriptCloud({
-      url: "https://relay.uat.rive.app",
+      url: "https://cloud.uat.rive.app",
       namespace: "ns_play",
       signInUrl: uat,
     });
     expect(page.endpoints).toEqual([
-      ["https://relay.uat.rive.app", "ns_play", "", "", uat],
+      ["https://cloud.uat.rive.app", "ns_play", "", "", uat],
     ]);
-    await page.signIn("https://relay.uat.rive.app", "ns_play", "rive", uat);
+    await page.signIn("https://cloud.uat.rive.app", "ns_play", "rive", uat);
     const to = new URL(page.assigned[0]);
     expect(to.origin + to.pathname).toBe(
       "https://api.uat.rive.app/oauth2/v1/auth",
@@ -255,7 +255,7 @@ describe("signing in with Rive on the web", () => {
 
   test("signs in only with rive", async () => {
     const page = loadPage("https://game.rive.to/play");
-    await page.signIn(RELAY, "ns_play", "elsewhere");
+    await page.signIn(CLOUD, "ns_play", "elsewhere");
     expect(page.failures).toEqual([
       "a page signs in only with rive, not elsewhere",
     ]);
@@ -270,14 +270,14 @@ describe("signing in with Rive on the web", () => {
     expect(page.replaced).toEqual(["/play?level=2#top"]);
     expect(page.storage.has(SIGN_IN_KEY)).toBe(false);
     // Only for the endpoint the sign-in started from.
-    expect(page.credentialFor(RELAY, "ns_other")).toBe("");
-    expect(JSON.parse(page.credentialFor(RELAY, "ns_play"))).toEqual({
+    expect(page.credentialFor(CLOUD, "ns_other")).toBe("");
+    expect(JSON.parse(page.credentialFor(CLOUD, "ns_play"))).toEqual({
       provider: "rive",
       code: "c1",
       code_verifier: "v1",
       redirect_uri: "https://game.rive.to/play",
     });
-    expect(page.credentialFor(RELAY, "ns_play")).toBe("");
+    expect(page.credentialFor(CLOUD, "ns_play")).toBe("");
   });
 
   test("picks up a refusal as the sign-in's result", () => {
@@ -286,7 +286,7 @@ describe("signing in with Rive on the web", () => {
       KEPT,
     );
     expect(page.replaced).toEqual(["/play"]);
-    expect(JSON.parse(page.credentialFor(RELAY, "ns_play"))).toEqual({
+    expect(JSON.parse(page.credentialFor(CLOUD, "ns_play"))).toEqual({
       provider: "rive",
       error: "access_denied",
     });
@@ -297,7 +297,7 @@ describe("signing in with Rive on the web", () => {
     for (const kept of [null, { ...KEPT, state: "another" }]) {
       const page = loadPage(address, kept);
       expect(page.replaced).toEqual([]);
-      expect(page.credentialFor(RELAY, "ns_play")).toBe("");
+      expect(page.credentialFor(CLOUD, "ns_play")).toBe("");
       // A sign-in this tab started elsewhere is still waiting.
       expect(page.storage.has(SIGN_IN_KEY)).toBe(kept !== null);
     }
@@ -307,9 +307,9 @@ describe("signing in with Rive on the web", () => {
     const key = await deviceKey();
     const keys = new Map<string, unknown>([["device", key]]);
     const page = loadPage("https://game.rive.to/play", null, keys);
-    page.cloud.forgetDevice(RELAY, "ns_play");
-    await page.signIn(RELAY, "ns_play");
-    const made = keys.get(`device ${RELAY} ns_play`) as { jwk: string };
+    page.cloud.forgetDevice(CLOUD, "ns_play");
+    await page.signIn(CLOUD, "ns_play");
+    const made = keys.get(`device ${CLOUD} ns_play`) as { jwk: string };
     expect(made.jwk).not.toBe(key.jwk);
     expect(keys.get("device")).toBe(key);
     expect(new URL(page.assigned[0]).searchParams.get("device")).toBe(
@@ -318,12 +318,12 @@ describe("signing in with Rive on the web", () => {
     // A later load signs in with the endpoint's own key too, and another
     // game on the origin with the origin's.
     const later = loadPage("https://game.rive.to/play", null, keys);
-    await later.signIn(RELAY, "ns_play");
+    await later.signIn(CLOUD, "ns_play");
     expect(new URL(later.assigned[0]).searchParams.get("device")).toBe(
       thumbprint(made.jwk),
     );
     const other = loadPage("https://game.rive.to/play", null, keys);
-    await other.signIn(RELAY, "ns_other");
+    await other.signIn(CLOUD, "ns_other");
     expect(new URL(other.assigned[0]).searchParams.get("device")).toBe(
       thumbprint(key.jwk),
     );

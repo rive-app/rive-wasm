@@ -296,7 +296,7 @@ EXPORT void riveScriptCloudSignInFailed(CloudEndpoint::SignInDone* waiting,
     (*done)(false, why ? std::string(why, whyLength) : "the sign-in could not start");
 }
 
-// Where rive-relay: requests go; an empty address turns them off. Null when
+// Where rive-cloud: requests go; an empty address turns them off. Null when
 // the runtime took the endpoint, else why it refused it, valid until the next
 // call.
 EXPORT const char* riveScriptCloudSet(const char* baseUrl,
@@ -352,7 +352,7 @@ EXPORT void riveScriptCloudSigned(CloudEndpoint::HelloSigned* waiting,
     }
 }
 
-// Whether scripts may fetch() any URL, rather than only rive-relay:.
+// Whether scripts may fetch() any URL, rather than only rive-cloud:.
 EXPORT void riveScriptFetchSetGeneral(bool enabled) { setGeneralFetchEnabled(enabled); }
 
 // Requests already started finish on the transport that started them.
