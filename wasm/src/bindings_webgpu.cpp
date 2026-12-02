@@ -88,6 +88,17 @@ static std::atomic<uint32_t> s_nextWebImageID{1};
 // textures made for them know which device they belong to.
 static thread_local wgpu::Device t_device;
 static thread_local uint32_t t_deviceGeneration = 0;
+// Whether t_device rejects a viewport that reaches past its target, as
+// webgpu_renderer.js probed it.
+static thread_local bool t_viewportMustFitTarget = false;
+
+// The options every render context on this thread is made with.
+static RenderContextWebGPUImpl::ContextOptions contextOptions()
+{
+    RenderContextWebGPUImpl::ContextOptions options;
+    options.viewportMustFitTarget = t_viewportMustFitTarget;
+    return options;
+}
 
 #define EXPORT extern "C" EMSCRIPTEN_KEEPALIVE
 
@@ -2116,7 +2127,10 @@ private:
             return false;
         }
         std::unique_ptr<RenderContext> renderContext =
-            RenderContextWebGPUImpl::MakeContext(nullptr, device, device.GetQueue(), {});
+            RenderContextWebGPUImpl::MakeContext(nullptr,
+                                                 device,
+                                                 device.GetQueue(),
+                                                 contextOptions());
         if (renderContext == nullptr)
         {
             return false;
@@ -2195,7 +2209,10 @@ EXPORT void riveReplayWorkerProbeCaps()
     if (t_device != nullptr)
     {
         std::unique_ptr<RenderContext> renderContext =
-            RenderContextWebGPUImpl::MakeContext(nullptr, t_device, t_device.GetQueue(), {});
+            RenderContextWebGPUImpl::MakeContext(nullptr,
+                                                 t_device,
+                                                 t_device.GetQueue(),
+                                                 contextOptions());
         if (renderContext != nullptr)
         {
             s_pageCaps = ore::ReplayCaps::from(*renderContext->getOreContext());
@@ -2233,10 +2250,12 @@ Factory* jsSessionFactory(const emscripten::val& session)
 
 // This thread's device, imported from JS: the page's (webgpu_renderer.js) or
 // the replay worker's own, or null when it could not get one. Renderers made
-// from now on draw with it; older ones keep theirs.
-EXPORT void riveWebGPUSetDevice(WGPUDevice device)
+// from now on draw with it; older ones keep theirs. viewportMustFitTarget is
+// whether the device rejects a viewport that reaches past its target.
+EXPORT void riveWebGPUSetDevice(WGPUDevice device, bool viewportMustFitTarget)
 {
     t_device = device != nullptr ? wgpu::Device::Acquire(device) : wgpu::Device();
+    t_viewportMustFitTarget = device != nullptr && viewportMustFitTarget;
     ++t_deviceGeneration;
 }
 
@@ -2256,7 +2275,7 @@ WebGPURenderer* makeWebGPURenderer(std::string selector, int width, int height, 
     }
 
     auto renderContext =
-        RenderContextWebGPUImpl::MakeContext(nullptr, device, device.GetQueue(), {});
+        RenderContextWebGPUImpl::MakeContext(nullptr, device, device.GetQueue(), contextOptions());
     if (renderContext == nullptr)
     {
         return nullptr;

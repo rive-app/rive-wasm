@@ -52,6 +52,7 @@ const riveReplayWorkerBackend = {
           device = requested;
           Module["_riveWebGPUSetDevice"](
             WebGPU.importJsDevice(requested),
+            riveViewportMustFit(requested),
           );
           requested["lost"].then((info) => deviceLost(requested, info));
           for (const surface of lostSurfaces) {
@@ -66,7 +67,7 @@ const riveReplayWorkerBackend = {
           console.error("Rive: the replay worker has no WebGPU device.", error);
           device = null;
           pendingDevice = null;
-          Module["_riveWebGPUSetDevice"](0);
+          Module["_riveWebGPUSetDevice"](0, 0);
           return null;
         },
       );

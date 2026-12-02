@@ -6,6 +6,14 @@
 let pendingWebGPUDevice = null;
 // The device last handed to the module, which new renderers draw with.
 let moduleWebGPUDevice = null;
+// By device: whether it rejects a viewport that reaches past its target
+// (riveViewportMustFitTarget). A device never probed counts as accepting one.
+const riveViewportProbes = new WeakMap();
+
+// The second argument of _riveWebGPUSetDevice for `device`.
+function riveViewportMustFit(device) {
+  return riveViewportProbes.get(device) ? 1 : 0;
+}
 
 // Whether canvases here present BGRA rather than RGBA textures.
 function riveCanvasPrefersBGRA() {
@@ -58,6 +66,12 @@ function requestWebGPUDevice() {
     const request = (async () => {
       const preinitialized = Module["preinitializedWebGPUDevice"];
       if (preinitialized) {
+        if (!riveViewportProbes.has(preinitialized)) {
+          riveViewportProbes.set(
+            preinitialized,
+            await riveViewportMustFitTarget(preinitialized)
+          );
+        }
         return preinitialized;
       }
       const gpu = globalThis.navigator?.["gpu"];
@@ -98,7 +112,44 @@ async function requestRiveWebGPUDevice(gpu) {
     device["destroy"]();
     device = await requestDeviceWithout(gpu, "clip-distances");
   }
+  riveViewportProbes.set(device, await riveViewportMustFitTarget(device));
   return device;
+}
+
+// Resolves true when the device rejects a viewport that reaches past its
+// target. The spec once did and Safari still does, and the error fails every
+// command recorded with it, so the module then keeps scripts' viewports inside
+// their targets. A probe that itself fails resolves false, which leaves
+// viewports alone.
+async function riveViewportMustFitTarget(device) {
+  let texture = null;
+  device["pushErrorScope"]("validation");
+  try {
+    texture = device["createTexture"]({
+      "size": [4, 4],
+      "format": "rgba8unorm",
+      "usage": 0x10, // GPUTextureUsage.RENDER_ATTACHMENT
+    });
+    const encoder = device["createCommandEncoder"]();
+    const pass = encoder["beginRenderPass"]({
+      "colorAttachments": [
+        {
+          "view": texture["createView"](),
+          "loadOp": "clear",
+          "storeOp": "discard",
+        },
+      ],
+    });
+    pass["setViewport"](0, 0, 4.5, 4, 0, 1);
+    pass["end"]();
+    // Never submitted: finishing an invalid encoder is already the error.
+    encoder["finish"]();
+  } catch (error) {
+    console.warn("Rive: the WebGPU viewport probe failed: " + error);
+  }
+  const error = await device["popErrorScope"]().catch(() => null);
+  texture && texture["destroy"]();
+  return !!error;
 }
 
 async function requestDeviceWithout(gpu, excludedFeature) {
@@ -211,7 +262,10 @@ Module["onRuntimeInitialized"] = function () {
     }
     if (device !== moduleWebGPUDevice) {
       moduleWebGPUDevice = device;
-      Module["_riveWebGPUSetDevice"](WebGPU.importJsDevice(device));
+      Module["_riveWebGPUSetDevice"](
+        WebGPU.importJsDevice(device),
+        riveViewportMustFit(device)
+      );
     }
     // The module asks Emscripten for its canvas by name. Registering the
     // object under a name of our own, just for the lookup, also reaches the
