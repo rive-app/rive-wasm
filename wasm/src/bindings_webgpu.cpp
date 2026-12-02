@@ -593,6 +593,13 @@ EXPORT void riveWebGPUImageDecoded(WebGPURenderImage* image, int width, int heig
 #ifdef RIVE_WEBGPU_REPLAY_WORKER
 EXPORT void riveReplayWorkerImageArrived(WebGPURenderImage* image, int width, int height)
 {
+    if (width <= 0 || height <= 0)
+    {
+        // The worker could not decode it, so only the reference taken when
+        // the image was made is left to drop.
+        ReplayWorker::Instance().postToMain([image] { image->unref(); });
+        return;
+    }
     image->arrivedOnWorker(width, height);
     ReplayWorker::Instance().postToMain([image, width, height] {
         image->sizeKnown(width, height);

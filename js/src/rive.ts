@@ -3633,11 +3633,14 @@ export class Rive {
   // it at that size (WebGPU, past the device's texture limit). Bounds taken
   // from the canvas follow, so the artboard is laid out for the size drawn.
   private followRendererResize(width: number, height: number): void {
-    // Measured against the size asked for, so repeated shrinks don't compound.
+    // Measured against the size asked for, so repeated shrinks don't compound,
+    // and along the longer side, where the fit's rounding matters least.
     this._sizeLimitedCanvas = {
       width: this.canvas.width,
       height: this.canvas.height,
-      scale: this.canvas.width / width,
+      scale:
+        Math.max(this.canvas.width, this.canvas.height) /
+        Math.max(width, height),
     };
     this._overlayTransformDirty = true;
     this.reportDisplayScale();

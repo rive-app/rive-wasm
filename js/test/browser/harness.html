@@ -63,15 +63,17 @@
 
       // Creates a Rive instance on a fresh canvas (200x200 unless `size` says
       // otherwise: { width, height } in canvas pixels, { cssWidth, cssHeight }
-      // in CSS pixels) and resolves once it has loaded. `advances` and
-      // `events` record what it did afterwards.
+      // in CSS pixels), or on `size.canvas` as it is, and resolves once it has
+      // loaded. `advances` and `events` record what it did afterwards.
       window.createRive = (params = {}, size = {}) => {
-        const canvas = document.createElement("canvas");
-        canvas.width = size.width ?? 200;
-        canvas.height = size.height ?? 200;
-        if (size.cssWidth) canvas.style.width = size.cssWidth + "px";
-        if (size.cssHeight) canvas.style.height = size.cssHeight + "px";
-        document.body.appendChild(canvas);
+        const canvas = size.canvas ?? document.createElement("canvas");
+        if (!size.canvas) {
+          canvas.width = size.width ?? 200;
+          canvas.height = size.height ?? 200;
+          if (size.cssWidth) canvas.style.width = size.cssWidth + "px";
+          if (size.cssHeight) canvas.style.height = size.cssHeight + "px";
+          document.body.appendChild(canvas);
+        }
         const state = { canvas, advances: 0, events: [] };
         return new Promise((resolve, reject) => {
           const r = new rive.Rive({

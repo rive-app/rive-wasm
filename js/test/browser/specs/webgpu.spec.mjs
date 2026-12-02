@@ -1,6 +1,7 @@
 // @rive-app/webgpu in Chromium. Each test covers something jest under jsdom
 // can't: WebGPU, the threads build's replay worker, pixels, device loss.
-// Needs js/npm/webgpu staged; the comparisons also need js/npm/webgl2.
+// Needs js/npm/webgpu staged; the comparisons also need js/npm/webgl2, and
+// the undecodable image test js/npm/webgl2_threads.
 //
 // assets/gpu_canvas_static/gpu_canvas_static.riv: artboard `Main` 400x400, background
 // #202020. Top left (20..180): a scripted GPU canvas cleared to orange every
@@ -159,6 +160,73 @@ const expectLayoutOrange = (page) =>
     })
     .toBe(true);
 
+// Loads gpu_canvas_static.riv laid out by Fit.Layout at layout scale 0.05 on
+// a 360x20 CSS canvas, or on the last instance's canvas when `reuse`.
+const loadLayout = (page, reuse = false) =>
+  page.evaluate(async (reuse) => {
+    const state = await window.createRive(
+      {
+        src: "assets/gpu_canvas_static/gpu_canvas_static.riv",
+        artboard: "Main",
+        stateMachines: [],
+        autoplay: true,
+        enableGPUCanvas: true,
+        layout: new rive.Layout({
+          fit: rive.Fit.Layout,
+          layoutScaleFactor: 0.05,
+        }),
+      },
+      reuse
+        ? { canvas: window.instances.at(-1).canvas }
+        : { width: 360, height: 20, cssWidth: 360, cssHeight: 20 },
+    );
+    (window.instances ??= []).push(state);
+  }, reuse);
+
+// Sizes the last instance's canvas for `dpr` and resolves its width once the
+// renderer has drawn, and so shrunk it.
+const resizeSurface = (page, dpr) =>
+  page.evaluate(async (dpr) => {
+    const { r, canvas } = window.instances.at(-1);
+    r.resizeDrawingSurfaceToCanvas(dpr);
+    await window.frames(3);
+    return canvas.width;
+  }, dpr);
+
+// Decodes bytes no browser can into an image shared with the replay worker,
+// releases it, and expects it freed without telling instances to redraw. The
+// page keeps a live shared image's encoded bytes in runtime.imageBlobs.
+const expectUndecodableImageFreed = (page, errors, inSession) =>
+  allowErrors(page, errors, async () => {
+    const atDecode = await page.evaluate(async (inSession) => {
+      const runtime = await rive.RuntimeLoader.awaitInstance();
+      window.assetChanges = 0;
+      runtime.onAssetChange = () => window.assetChanges++;
+      const session = inSession ? runtime.makeDeferredSession() : null;
+      // rive.decodeImage()'s wrapper would hold it until collected.
+      runtime.decodeImage(
+        new Uint8Array([1, 2, 3, 4]),
+        (image) => image.unref(),
+        session,
+      );
+      session?.delete();
+      return runtime.imageBlobs.size;
+    }, inSession);
+    expect(atDecode).toBe(1);
+    await expect
+      .poll(() =>
+        page.evaluate(
+          async () => (await rive.RuntimeLoader.awaitInstance()).imageBlobs.size,
+        ),
+      )
+      .toBe(0);
+    expect(await page.evaluate(() => window.assetChanges)).toBe(0);
+    // The worker tried, so the image was one it shared.
+    await expect
+      .poll(() => errors.join())
+      .toContain("could not decode an image");
+  });
+
 // isolated: the threaded build; with the worker turned on, GPU Canvas files
 // replay on it. plain: the unthreaded build; everything draws on the page.
 for (const [mode, onWorker] of [
@@ -265,37 +333,18 @@ for (const [mode, onWorker] of [
       page,
     }) => {
       const limit = await pageDeviceLimit(page);
-      await page.evaluate(async () => {
-        const state = await window.createRive(
-          {
-            src: "assets/gpu_canvas_static/gpu_canvas_static.riv",
-            artboard: "Main",
-            stateMachines: [],
-            autoplay: true,
-            enableGPUCanvas: true,
-            layout: new rive.Layout({
-              fit: rive.Fit.Layout,
-              layoutScaleFactor: 0.05,
-            }),
-          },
-          { width: 360, height: 20, cssWidth: 360, cssHeight: 20 },
-        );
-        (window.instances ??= []).push(state);
-      });
-      const resize = (dpr) =>
-        page.evaluate(async (dpr) => {
-          const { r, canvas } = window.instances[0];
-          r.resizeDrawingSurfaceToCanvas(dpr);
-          // The renderer shrinks the canvas when it next draws.
-          await window.frames(3);
-          return canvas.width;
-        }, dpr);
+      await loadLayout(page);
+      const resize = (dpr) => resizeSurface(page, dpr);
       const oversized = Math.ceil((limit * 1.5) / 360);
       expect(await resize(oversized)).toBeLessThanOrEqual(limit);
       await expectLayoutOrange(page);
 
       // The same size again leaves the canvas as it was shrunk.
       await resize(oversized);
+      await expectLayoutOrange(page);
+
+      // A larger size shrinks to the same canvas, by more.
+      await resize(oversized + 10);
       await expectLayoutOrange(page);
 
       // As wide as the shrunk canvas but taller, which fits, draws unshrunk.
@@ -310,6 +359,42 @@ for (const [mode, onWorker] of [
       // Back under the limit, the shrink no longer applies.
       expect(await resize(2)).toBe(limit / 16);
       await expectLayoutOrange(page);
+    });
+
+    test("a second instance fits a canvas the first one's renderer shrank", async ({
+      page,
+    }) => {
+      const limit = await pageDeviceLimit(page);
+      const oversized = Math.ceil((limit * 1.5) / 360);
+      await loadLayout(page);
+      await resizeSurface(page, oversized);
+      await expectLayoutOrange(page);
+      await page.evaluate(() => window.instances[0].r.cleanup());
+      await loadLayout(page, true);
+      await resizeSurface(page, oversized);
+      await expectLayoutOrange(page);
+    });
+
+    // The short side shrinks from 10 pixels to 6, so only the long side tells
+    // how far the renderer shrank the canvas.
+    test("a tall canvas the renderer shrank is scaled by its height", async ({
+      page,
+    }) => {
+      const limit = await pageDeviceLimit(page);
+      const height = limit * 1.5;
+      const ratio = async (width) => {
+        expect(
+          await loadGPUCanvas(
+            page,
+            {},
+            { width, height, cssWidth: 10, cssHeight: 360 },
+          ),
+        ).toBe(onWorker);
+        return page.evaluate(() => window.instances.at(-1).r.canvasPixelRatio);
+      };
+      expect(await ratio(10)).toBeCloseTo(limit / height, 3);
+      // No width to measure by. Unshared, that canvas never uses the scale.
+      if (onWorker) expect(await ratio(0)).not.toBeNaN();
     });
 
     // A canvas with no size of its own is sized by Rive at load, from the
@@ -443,6 +528,14 @@ for (const [mode, onWorker] of [
         await page.evaluate(() => rive.RuntimeLoader.setReplayWorker(false));
         expect(await loadGPUCanvas(page)).toBe(false);
         await expectGPUCanvasDrawn(page, page.locator("canvas").last());
+      });
+
+      // With no session both threads decode the image.
+      test("an image neither thread can decode is freed once released", async ({
+        page,
+        errors,
+      }) => {
+        await expectUndecodableImageFreed(page, errors, false);
       });
     }
 
@@ -646,4 +739,16 @@ test.describe("colour modulation over a cached artboard", () => {
     await requireWebGPU(page);
     await expectTinted(page);
   });
+});
+
+// In a session, so only the worker decodes it: WebGL2's page never lets go of
+// an image it can't decode itself.
+test("@rive-app/webgl2 frees an image its replay worker can't decode", async ({
+  page,
+  origin,
+  errors,
+}) => {
+  await openHarness(page, origin, "isolated", "webgl2_threads");
+  await page.evaluate(() => rive.RuntimeLoader.setReplayWorker(true));
+  await expectUndecodableImageFreed(page, errors, true);
 });

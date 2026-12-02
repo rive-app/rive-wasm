@@ -463,6 +463,13 @@ EXPORT void setWebImage(WebGL2RenderImage* renderImage, int width, int height)
 #ifdef RIVE_WEBGL2_REPLAY_WORKER
 EXPORT void riveReplayWorkerImageArrived(WebGL2RenderImage* renderImage, int width, int height)
 {
+    if (width <= 0 || height <= 0)
+    {
+        // The worker could not decode it, so only the reference taken when
+        // the image was made is left to drop.
+        ReplayWorker::Instance().postToMain([renderImage] { renderImage->unref(); });
+        return;
+    }
     renderImage->arrivedOnWorker(width, height);
     ReplayWorker::Instance().postToMain(
         [renderImage, width, height] { setWebImage(renderImage, width, height); });

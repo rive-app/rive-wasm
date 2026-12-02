@@ -30,7 +30,11 @@ if (ENVIRONMENT_IS_PTHREAD) {
             bitmap.height,
           );
         },
-        (error) => console.error("Rive: could not decode an image.", error),
+        (error) => {
+          console.error("Rive: could not decode an image.", error);
+          // 0x0 lets the page drop the reference it holds until arrival.
+          Module["_riveReplayWorkerImageArrived"](message["image"], 0, 0);
+        },
       );
     }
 
@@ -297,6 +301,24 @@ if (ENVIRONMENT_IS_PTHREAD) {
       record["height"] = size[1];
     }
 
+    // Reports each size asked of a canvas that the worker draws smaller.
+    function reportSizeLimit(renderer, record) {
+      const width = record["requestedWidth"];
+      const height = record["requestedHeight"];
+      if (
+        renderer._requestedWidth == width &&
+        renderer._requestedHeight == height
+      ) {
+        return;
+      }
+      renderer._requestedWidth = width;
+      renderer._requestedHeight = height;
+      if (record["width"] != width || record["height"] != height) {
+        const limited = sizeLimitedCallbacks.get(renderer);
+        limited && limited(width, height);
+      }
+    }
+
     function sizeProperty(record, key) {
       const requested = key === "width" ? "requestedWidth" : "requestedHeight";
       return {
@@ -354,6 +376,7 @@ if (ENVIRONMENT_IS_PTHREAD) {
       restored && restoredCallbacks.set(renderer, restored);
       const limited = options && options["onCanvasSizeLimited"];
       limited && sizeLimitedCallbacks.set(renderer, limited);
+      reportSizeLimit(renderer, record);
       if (!record["surface"]) {
         record["surface"] = renderer["surfaceRef"]();
         surfaces.set(record["surface"], record);
@@ -387,16 +410,6 @@ if (ENVIRONMENT_IS_PTHREAD) {
         surfaces.size < riveReplayWorkerBackend.maxCanvases
       ) {
         record = transfer(canvas);
-        // The worker draws it at a size it can, as an unshared canvas's
-        // renderer would.
-        const resized = record && options["onCanvasSizeLimited"];
-        if (
-          resized &&
-          (record["width"] != record["requestedWidth"] ||
-            record["height"] != record["requestedHeight"])
-        ) {
-          resized(record["requestedWidth"], record["requestedHeight"]);
-        }
       }
       return record
         ? makeWorkerRenderer(canvas, record, options)
@@ -407,18 +420,9 @@ if (ENVIRONMENT_IS_PTHREAD) {
       Module[riveReplayWorkerBackend.rendererClass]["prototype"];
     const cppClear = workerRenderer["clear"];
     workerRenderer["clear"] = function () {
-      // A size set since the last frame that the worker can't draw at, as
-      // when the canvas was handed over.
+      // A size set since the last frame.
       const record = transferred.get(this._canvas);
-      if (
-        record &&
-        (record["width"] != this._width || record["height"] != this._height) &&
-        (record["width"] != record["requestedWidth"] ||
-          record["height"] != record["requestedHeight"])
-      ) {
-        const limited = sizeLimitedCallbacks.get(this);
-        limited && limited(record["requestedWidth"], record["requestedHeight"]);
-      }
+      record && reportSizeLimit(this, record);
       riveSyncRendererSize(this);
       cppClear.call(this);
     };
