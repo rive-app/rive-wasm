@@ -5,7 +5,23 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/)
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [2.56.0](https://github.com/rive-app/rive-wasm/compare/2.55.1...2.56.0)
+## [2.57.0](https://github.com/rive-app/rive-wasm/compare/2.56.0...2.57.0)
+
+### Merged
+
+- chore(cloud): call Rive Relay Rive Cloud again [`#16246`](https://github.com/rive-app/rive-wasm/pull/16246)
+- fix(js): keep the right scale for webgpu canvases past the texture limit and free undecodable images [`#16268`](https://github.com/rive-app/rive-wasm/pull/16268)
+- feat(ore): add r32uint, rg32uint and rgba8uint textures and render targets to animascript [`#16258`](https://github.com/rive-app/rive-wasm/pull/16258)
+- patch(js): probe webgl2 antialias with a bare context [`#16255`](https://github.com/rive-app/rive-wasm/pull/16255)
+
+### Commits
+
+- chore(downstream): advance submodule/refs [`0390e4b`](https://github.com/rive-app/rive-wasm/commit/0390e4bb4896986b5b70e4f95016c8d889314bc9)
+- chore(downstream): advance submodule/refs [`0094263`](https://github.com/rive-app/rive-wasm/commit/009426318d1dd2320f77ed7cfb940694a1b61459)
+- chore(downstream): advance submodule/refs [`22e13d6`](https://github.com/rive-app/rive-wasm/commit/22e13d6e98e620fb820d02aebd27b479bbff36c8)
+- chore(downstream): advance submodule/refs [`8ed4c9b`](https://github.com/rive-app/rive-wasm/commit/8ed4c9b5d9da3fce1d9c5acef73f170b939d7b8d)
+
+## [2.56.0](https://github.com/rive-app/rive-wasm/compare/2.55.1...2.56.0) - 2026-12-02
 
 ### Merged
 
@@ -58,6 +74,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Commits
 
+- chore: tag 2.56.0 [`632f066`](https://github.com/rive-app/rive-wasm/commit/632f0660f80ca049160bd8b9243f9da0ad900bf3)
 - chore(downstream): advance submodule/refs [`bdd494d`](https://github.com/rive-app/rive-wasm/commit/bdd494d97359bc4d012f8aff7b5541023ad7c553)
 - chore(downstream): advance submodule/refs [`1dffdd6`](https://github.com/rive-app/rive-wasm/commit/1dffdd6a1495e5477f5db08a7a037b4cf5d6c21b)
 - chore(downstream): advance submodule/refs [`1e18695`](https://github.com/rive-app/rive-wasm/commit/1e186951b56c2a80412feecb6c8fd026a8f0f9b6)
