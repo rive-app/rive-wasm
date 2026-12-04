@@ -85,9 +85,10 @@ while getopts "clswtmnr:" flag; do
         PREMAKE_FLAGS+="--with_rive_tools "
         ;;
     m)
-        # pthreads, for cross origin isolated pages
+        # pthreads, for cross origin isolated pages, where a decoded file
+        # can also run in a Worker of its own
         OPTIONS=$((OPTIONS + 1))
-        PREMAKE_FLAGS+="--wasm_threads "
+        PREMAKE_FLAGS+="--wasm_threads --with_rive_process_isolation "
         ;;
     n)
         # Script fetch(); the host still enables it at runtime
@@ -142,7 +143,7 @@ if [[ "$PREMAKE_FLAGS" == *scripting_vm=both* ]]; then
     BUNDLES+=(rive_scripting_pre.js rive_audio_worklet_pre.js)
 fi
 if [[ "$PREMAKE_FLAGS" == *wasm_threads* ]]; then
-    BUNDLES+=(rive_threads_pre.js)
+    BUNDLES+=(rive_threads_pre.js rive_scene_pre.js rive_scene_extern.js)
 fi
 BUNDLE_PATHS=()
 for BUNDLE in "${BUNDLES[@]}"; do
@@ -150,6 +151,9 @@ for BUNDLE in "${BUNDLES[@]}"; do
 done
 if [[ "$PREMAKE_FLAGS" == *with_rive_scriptnet* ]]; then
     BUNDLE_PATHS+=(js/script_fetch.js)
+fi
+if [[ "$PREMAKE_FLAGS" == *with_rive_process_isolation* ]]; then
+    BUNDLE_PATHS+=(js/scene_factory_extern.js)
 fi
 for BUNDLE_PATH in "${BUNDLE_PATHS[@]}"; do
     for glue in "$OUT_DIR"/*.mjs; do

@@ -39,5 +39,6 @@ export default defineConfig({
       testMatch: /webgpu\.spec\.mjs$/,
       use: { launchOptions: { args: webgpuArgs } },
     },
+    { name: "lane", testMatch: /lane\.spec\.mjs$/ },
   ],
 });

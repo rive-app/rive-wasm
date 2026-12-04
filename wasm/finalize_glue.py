@@ -36,13 +36,14 @@ UMD_TAIL = re.compile(
 )
 
 # What --threads expects after the UMD tail: a worker named em-pthread starts
-# the module itself.
+# the module itself. Whatever a build links after that with --extern-post-js
+# also runs in each worker, so it stays with it.
 PTHREAD_TAIL = re.compile(
     r"""\s*
         var\s+isPthread\s*=\s*
             globalThis\.self\?\.name\?\.startsWith\(\s*["']em-pthread["']\s*\)\s*;\s*
-        isPthread\s*&&\s*Rive\s*\(\s*\)\s*;?\s*
-        $""",
+        isPthread\s*&&\s*Rive\s*\(\s*\)\s*;?
+        """,
     re.VERBOSE,
 )
 

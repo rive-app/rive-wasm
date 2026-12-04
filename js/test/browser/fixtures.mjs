@@ -2,9 +2,9 @@
 // server, so nothing comes from the network. /<mode>/<package>/ opens the
 // harness on js/npm/<package>. Pages under /isolated/ get the COOP/COEP
 // headers threads need; pages under /plain/ don't, which makes a threaded
-// package load unthreaded.
+// package load unthreaded. fixture/ is the runtime's web scripting fixtures.
 import { test as base, expect } from "@playwright/test";
-import { readFileSync } from "fs";
+import { existsSync, readFileSync } from "fs";
 import http from "http";
 import { extname, join, resolve } from "path";
 import { fileURLToPath } from "url";
@@ -12,6 +12,13 @@ import { fileURLToPath } from "url";
 const here = fileURLToPath(new URL(".", import.meta.url));
 const packages = resolve(here, "../../npm");
 const assets = resolve(here, "../assets");
+// The runtime sits beside us in our monorepo and in a submodule in rive-wasm.
+const scriptFixtures = [
+  resolve(here, "../../../../runtime"),
+  resolve(here, "../../../wasm/submodules/rive-runtime"),
+]
+  .map((runtime) => join(runtime, "tests/web_scripting/fixture"))
+  .find((dir) => existsSync(dir));
 const types = {
   ".html": "text/html",
   ".js": "text/javascript",
@@ -29,6 +36,8 @@ const fileFor = (pkg, path) => {
   if (name === "" || name === "index.html") return join(here, "harness.html");
   if (name.startsWith("assets/"))
     return join(assets, name.slice("assets/".length));
+  if (name.startsWith("fixture/"))
+    return join(scriptFixtures, name.slice("fixture/".length));
   return join(packages, pkg.replace(/[./]/g, ""), name);
 };
 

@@ -165,13 +165,31 @@ do
             -- A browser starts a thread past the pool only once the page
             -- yields, so it covers 6 job threads, the worker scheduler, 8
             -- workers' own threads and the deferred replay worker.
-            '-s PTHREAD_POOL_SIZE=17',
+            -- A decoded file's own Worker asks for fewer and starts the
+            -- rest as its scripts need them.
+            '-s PTHREAD_POOL_SIZE="Module[\'rivePoolThreads\']||17"',
             -- Growth stays on; the glue rechecks its heap views at each access.
             '-Wno-pthreads-mem-growth',
             '--pre-js ' .. path.getabsolute(
                 RIVE_RUNTIME_DIR .. '/src/wasm/web/rive_threads_pre.js'
             ),
         })
+        -- A decoded file in a Worker of its own, which shares its rings.
+        -- Only AnimaScript decodes one.
+        if
+            _OPTIONS['with_rive_process_isolation']
+            and (_OPTIONS['scripting_vm'] == 'wasm' or _OPTIONS['scripting_vm'] == 'both')
+        then
+            linkoptions({
+                '--pre-js ' .. path.getabsolute(
+                    RIVE_RUNTIME_DIR .. '/src/wasm/web/rive_scene_pre.js'
+                ),
+                '--extern-pre-js ' .. path.getabsolute('./js/scene_factory_extern.js'),
+                '--extern-post-js ' .. path.getabsolute(
+                    RIVE_RUNTIME_DIR .. '/src/wasm/web/rive_scene_extern.js'
+                ),
+            })
+        end
     end
 
     kind('ConsoleApp')
