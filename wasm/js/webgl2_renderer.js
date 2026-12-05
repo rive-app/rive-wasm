@@ -16,11 +16,24 @@ function riveContextAttributes(enableMSAA, inkbleed) {
   };
 }
 
+// Whether the renderer will use PLS on this context. Skipped on all Mali to
+// match isMali in render_context_gl_impl.cpp (rive-wasm#455).
+function riveHasPixelLocalStorage(gl) {
+  const webglDebugInfo = gl.getExtension("WEBGL_debug_renderer_info");
+  if (
+    webglDebugInfo &&
+    String(gl.getParameter(webglDebugInfo.UNMASKED_RENDERER_WEBGL)).includes("Mali")
+  ) {
+    return false;
+  }
+  return Boolean(gl.getExtension("WEBGL_shader_pixel_local_storage"));
+}
+
 // Whether canvases should ask for "antialias:true", judged from a context made
 // with it.
 function riveCanvasAntialiasPreferred(gl) {
   // WEBGL_shader_pixel_local_storage works without MSAA.
-  if (gl.getExtension("WEBGL_shader_pixel_local_storage")) {
+  if (riveHasPixelLocalStorage(gl)) {
     return false;
   }
   const webglDebugInfo = gl.getExtension("WEBGL_debug_renderer_info");
@@ -199,9 +212,7 @@ Module["onRuntimeInitialized"] = function () {
       throw noWebGLMessage;
     }
     const gl = offscreenGL._gl;
-    offscreenGL._hasPixelLocalStorage = Boolean(
-      gl.getExtension("WEBGL_shader_pixel_local_storage")
-    );
+    offscreenGL._hasPixelLocalStorage = riveHasPixelLocalStorage(gl);
     offscreenGL._maxRTSize = Math.min(
       gl.getParameter(gl.MAX_RENDERBUFFER_SIZE),
       gl.getParameter(gl.MAX_TEXTURE_SIZE)

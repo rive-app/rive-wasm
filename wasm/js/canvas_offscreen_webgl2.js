@@ -15,6 +15,17 @@ function scratchTransform() {
   return _scratchTransform;
 }
 
+// Whether the renderer will use PLS on this context. Skipped on all Mali to
+// match isMali in render_context_gl_impl.cpp (rive-wasm#455). Duplicated from
+// webgl2_renderer.js, which ships in a different build.
+function _hasPixelLocalStorage(gl) {
+  const debugInfo = gl.getExtension("WEBGL_debug_renderer_info");
+  if (debugInfo && String(gl.getParameter(debugInfo.UNMASKED_RENDERER_WEBGL)).includes("Mali")) {
+    return false;
+  }
+  return Boolean(gl.getExtension("WEBGL_shader_pixel_local_storage"));
+}
+
 function _createWebGL2Renderer(enableMSAA) {
   const canvas = document.createElement("canvas");
   canvas.width = 1;
@@ -65,8 +76,7 @@ function _createWebGL2Renderer(enableMSAA) {
   renderer._width = canvas.width;
   renderer._height = canvas.height;
 
-  renderer._hasPixelLocalStorage =
-    Boolean(gl.getExtension("WEBGL_shader_pixel_local_storage"));
+  renderer._hasPixelLocalStorage = _hasPixelLocalStorage(gl);
   renderer._maxRTSize = Math.min(
     gl.getParameter(gl.MAX_RENDERBUFFER_SIZE),
     gl.getParameter(gl.MAX_TEXTURE_SIZE)
