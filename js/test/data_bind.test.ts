@@ -146,7 +146,7 @@ test("Replaces view model instance with a new value from another tree", async ()
   file2.cleanup();
 });
 
-test("Replacing the wrong view model instance type gets rejected", async () => {
+test("Replaces a view model instance with one of another view model", async () => {
   const canvas = document.createElement("canvas");
   const r = await loadRive({
     canvas: canvas,
@@ -160,11 +160,17 @@ test("Replacing the wrong view model instance type gets rejected", async () => {
   expect(viewModelInstance).not.toBe(null);
   const viewModel2 = r.viewModelByName("vm2");
   const viewModelInstance2 = viewModel2!.defaultInstance();
+  // A property that does not hold a view model still refuses the instance.
+  const replacedString = viewModelInstance?.replaceViewModel(
+    "vm2/vm3/inner",
+    viewModelInstance2!,
+  );
+  expect(replacedString).toBe(false);
   const replaced = viewModelInstance?.replaceViewModel(
     "vm2/vm3",
     viewModelInstance2!,
   );
-  expect(replaced).toBe(false);
+  expect(replaced).toBe(true);
   r.cleanup();
 });
 
