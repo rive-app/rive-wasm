@@ -75,20 +75,20 @@ test("a worker file takes a response larger than its ring", async ({
   ]);
 });
 
-// fixture/lane_image.riv: its script decodes a file that draws a magenta PNG.
-// The host's replay makes that file's image, here on a worker with no Image.
-test("a worker file's image is drawn", async ({ page, origin }) => {
+// What the file a fixture's script decodes fills its canvas with. The host's
+// replay makes that file's image, here on a worker with no Image.
+const expectMagenta = async (page, origin, src) => {
   const said = [];
   page.on("console", (m) => said.push(m.text()));
   await openHarness(page, origin, "isolated", "webgl2_threads");
-  const onWorker = await page.evaluate(async () => {
+  const onWorker = await page.evaluate(async (src) => {
     const state = await window.createRive({
-      src: "fixture/lane_image.riv",
+      src,
       autoplay: true,
       enableGPUCanvas: true,
     });
     return state.r.renderer?.replaysOnWorker?.() === true;
-  });
+  }, src);
   expect(onWorker).toBe(true);
   await expect
     .poll(() => said.some((line) => line.includes("lane isolation process")), {
@@ -96,6 +96,20 @@ test("a worker file's image is drawn", async ({ page, origin }) => {
     })
     .toBe(true);
   await expectPixel(page, page.locator("canvas").last(), 20, 20, [255, 0, 255]);
+};
+
+// fixture/lane_image.riv: its script decodes a file that draws a magenta PNG.
+test("a worker file's image is drawn", async ({ page, origin }) => {
+  await expectMagenta(page, origin, "fixture/lane_image.riv");
+});
+
+// fixture/lane_shader.riv: the file it decodes samples that PNG in a shader,
+// through a view it takes in init, before the replay has decoded the image.
+test("a worker file's image is sampled through a view", async ({
+  page,
+  origin,
+}) => {
+  await expectMagenta(page, origin, "fixture/lane_shader.riv");
 });
 
 // fixture/lane_sound.riv: its script decodes a file whose audio engine plays
