@@ -97,3 +97,45 @@ test("a worker file's image is drawn", async ({ page, origin }) => {
     .toBe(true);
   await expectPixel(page, page.locator("canvas").last(), 20, 20, [255, 0, 255]);
 });
+
+// fixture/lane_sound.riv: its script decodes a file whose audio engine plays
+// sines at half of full scale. A Worker has no audio, so its page plays them.
+test("a worker file's sound plays through the page", async ({
+  page,
+  origin,
+}) => {
+  await openHarness(page, origin, "isolated", "webgl2_threads");
+  // The loudest sample any worklet node of the runtime's put out.
+  await page.evaluate(() => {
+    window.loudest = 0;
+    const Node = AudioWorkletNode;
+    window.AudioWorkletNode = class extends Node {
+      constructor(context, ...rest) {
+        super(context, ...rest);
+        const analyser = context.createAnalyser();
+        this.connect(analyser);
+        const samples = new Float32Array(analyser.fftSize);
+        const listen = () => {
+          analyser.getFloatTimeDomainData(samples);
+          for (const sample of samples) {
+            window.loudest = Math.max(window.loudest, Math.abs(sample));
+          }
+          requestAnimationFrame(listen);
+        };
+        listen();
+      }
+    };
+  });
+  await page.evaluate(() =>
+    window.createRive({
+      src: "fixture/lane_sound.riv",
+      autoplay: true,
+      enableGPUCanvas: true,
+    }),
+  );
+  // A page's audio starts on a gesture.
+  await page.locator("canvas").last().click();
+  await expect
+    .poll(() => page.evaluate(() => window.loudest), { timeout: 20_000 })
+    .toBeGreaterThan(0.2);
+});
