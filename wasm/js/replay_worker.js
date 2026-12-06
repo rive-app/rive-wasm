@@ -52,8 +52,11 @@ if (ENVIRONMENT_IS_PTHREAD) {
       }
     });
 
-    // An image made on the worker decodes here too.
+    // An image made on the worker decodes here too. WebGL2 kept its bytes
+    // for a page's copy, which none makes of an image made here.
     Module["riveReplayWorkerDecodeImage"] = function (image, imageID, blob) {
+      const blobs = Module["imageBlobs"];
+      blobs && blobs.delete(imageID);
       decodeImage({ "riveImage": imageID, "image": image, "blob": blob });
     };
 

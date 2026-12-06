@@ -2041,6 +2041,15 @@ EXPORT void riveReplaySurfaceRelease(ReplaySurface* surface)
 
 rcp<RenderImage> WebGL2Factory::decodeImage(Span<const uint8_t> encodedBytes)
 {
+#ifdef RIVE_WEBGL2_REPLAY_WORKER
+    // The replay makes a lane file's images, and a worker has no Image.
+    // Asked only once it is enabled, as asking would start it.
+    if (s_replayWorkerEnabled.load(std::memory_order_relaxed) &&
+        ReplayWorker::Instance().onWorker())
+    {
+        return make_rcp<WebGL2RenderImage>(encodedBytes, true);
+    }
+#endif
     return make_rcp<WebGL2RenderImage>(encodedBytes);
 }
 
