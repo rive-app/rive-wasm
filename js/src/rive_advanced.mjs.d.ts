@@ -408,6 +408,17 @@ export declare class RendererWrapper {
    * recreated.
    */
   contextRestored?(): boolean;
+  /**
+   * @experimental (WebGL2) Pipelines the attached session's content made that
+   * are still building; 0 once the GPU context failed or was lost. Else above
+   * 0 until a frame needing them draws, a lane's held frame aside.
+   */
+  pendingShaderBuilds?(): number;
+  /**
+   * @internal (WebGL2) Whether replay still needs frames: builds, a held
+   * frame's redraw, or GL cleanup.
+   */
+  needsFrames?(): boolean;
 }
 
 export declare class RenderPathWrapper {

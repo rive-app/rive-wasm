@@ -4067,7 +4067,8 @@ export class Rive {
         this.artboard.didChange() ||
         this._deferredWorkPending() ||
         this._needsRedraw ||
-        this._canvasSizeChanged()
+        this._canvasSizeChanged() ||
+        this._needsFrames()
       ) {
         // Canvas must be wiped to prevent artifacts
         renderer.clear();
@@ -4111,10 +4112,13 @@ export class Rive {
       this.durations.shift();
     }
 
+    // Frames keep coming, paused or not, until replay is done with builds.
+    const needsFrames = this._needsFrames();
+
     // Calling requestAnimationFrame will rerun draw() at the correct rate:
     // https://developer.mozilla.org/en-US/docs/Web/API/Canvas_API/Tutorial/Basic_animations
     if (this.animator.isPlaying) {
-      if (settles) {
+      if (settles && !needsFrames) {
         this.addToSettledInstances();
         // A wake restarts from elapsedTime 0 instead of the time spent settled.
         this.lastRenderTime = 0;
@@ -4132,6 +4136,11 @@ export class Rive {
       // this.initArtboard();
       // this.drawFrame();
       this.lastRenderTime = 0;
+    }
+    // With no surface nothing replays, so the resize that restores it redraws.
+    const canReplay = hasSurface && !this._hasZeroSize;
+    if (needsFrames && canReplay && !this._explicitlyStoppedRendering) {
+      this.scheduleRendering();
     }
   }
 
@@ -4269,6 +4278,22 @@ export class Rive {
    */
   public get deferredRendererActive(): boolean {
     return this.renderer?.deferredActive?.() ?? false;
+  }
+
+  /**
+   * @experimental This API is early and may encounter breaking behavior change without a major version bump
+   *
+   * Pipelines this content made that are still building on WebGL; 0 where
+   * builds don't run in the background or the context failed or was lost.
+   * Else above 0 until a frame needing them draws, a lane's held frame aside.
+   */
+  public get pendingShaderBuilds(): number {
+    return this.renderer?.pendingShaderBuilds?.() ?? 0;
+  }
+
+  // Builds, a held frame's redraw, or GL cleanup still need frames.
+  private _needsFrames(): boolean {
+    return this.renderer?.needsFrames?.() ?? false;
   }
 
   /**
@@ -5180,9 +5205,8 @@ export class Rive {
       // Reset so the first resumed frame starts with elapsedTime === 0.
       this.lastRenderTime = 0;
     } else if (
-      this.animator?.isPlaying &&
       !this._explicitlyStoppedRendering &&
-      this.needsNextFrame
+      ((this.animator?.isPlaying && this.needsNextFrame) || this._needsFrames())
     ) {
       this.scheduleRendering();
     }

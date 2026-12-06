@@ -96,6 +96,8 @@ var Rive = {
   detachSession: function () {},
   deferredActive: function () {},
   recordedThisFrame: function () {},
+  pendingShaderBuilds: function () {},
+  needsFrames: function () {},
   // The threads build's replay worker, reached from the published runtime.
   enableReplayWorker: function () {},
   awaitReplayCaps: function () {},

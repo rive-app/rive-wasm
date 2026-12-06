@@ -248,6 +248,39 @@ test("a plain instance alongside a deferred one still renders immediately", asyn
   }
 });
 
+test("pendingShaderBuilds reads the renderer's count, and 0 where it has none", async () => {
+  const deferredInstance = await createRive({
+    canvas: newCanvas(),
+    buffer: stateMachineFileBuffer,
+    artboard: "MyArtboard",
+    stateMachines: "StateMachine",
+    autoplay: true,
+    enableGPUCanvas: true,
+  });
+  const plainInstance = await createRive({
+    canvas: newCanvas(),
+    buffer: stateMachineFileBuffer,
+    artboard: "MyArtboard",
+    stateMachines: "StateMachine",
+    autoplay: true,
+  });
+
+  try {
+    // Only the WebGL2 renderers build shaders in the background.
+    expect(deferredInstance.pendingShaderBuilds).toBe(0);
+    expect(plainInstance.pendingShaderBuilds).toBe(0);
+    const renderer = (deferredInstance as any).renderer;
+    Object.defineProperty(renderer, "pendingShaderBuilds", {
+      value: () => 3,
+      configurable: true,
+    });
+    expect(deferredInstance.pendingShaderBuilds).toBe(3);
+  } finally {
+    deferredInstance.cleanup();
+    plainInstance.cleanup();
+  }
+});
+
 test("a shared deferred RiveFile is claimed once, then re-imported for the next instance", async () => {
   const canvas1 = newCanvas();
   const canvas2 = newCanvas();

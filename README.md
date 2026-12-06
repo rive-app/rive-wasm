@@ -17,6 +17,7 @@ This library allows full control over Rive files with a high-level API for hooki
 - 🚀 [Getting Started & API docs](#getting-started)
 - :mag: [Supported Browsers](#supported-browsers)
 - :thread: [Threads and the replay worker](#threads-and-the-replay-worker)
+- :hammer: [Shader builds](#shader-builds)
 - :books: [Examples](#examples)
 - :runner: [Migration Guides](#migration-guides)
 - 👨‍💻 [Contributing](#contributing)
@@ -68,6 +69,12 @@ Rive can be used in all major browsers. We're constantly working to improve perf
 - Images in those files decode on the worker, off the page's thread.
 - `@rive-app/webgpu` has the same threaded build and worker, but leaves the worker off unless the page calls `RuntimeLoader.setReplayWorker(true)` before the runtime loads.
 - The page records at most two frames ahead of the worker and skips a frame rather than queue more; the next frame advances by the time skipped.
+
+## Shader builds
+
+With `enableGPUCanvas: true` on WebGL2, browsers that support `KHR_parallel_shader_compile` build each GPU pipeline's shaders in the background. A frame that uses a pipeline still building draws none of its GPU passes, so the GPU canvases keep their last finished frame. Until the builds are done, the instance keeps drawing frames, even paused, so the first frame after them draws the passes. A file a script runs on a lane of its own (`Isolation.threaded` or `Isolation.process`) hands each of its frames' GPU work to one frame of the instance, so if that frame is held, a lane at rest keeps a blank or old canvas until it sends a new frame.
+
+`rive.pendingShaderBuilds` reads how many pipelines the instance's content has made whose builds haven't finished. It rises in the frame the content makes them, or for a lane's content, in the instance's frame that takes the lane's frame. It falls as frames replay and find builds finished or failed, or pipelines destroyed, and it stays above 0 until a frame that needed the builds has drawn, apart from a lane's held frame (above). It reads 0 where builds don't run in the background, or while frames can't replay because the GPU context failed or was lost. The read is synchronous, also with the replay worker.
 
 ## Examples
 

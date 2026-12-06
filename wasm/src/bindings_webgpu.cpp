@@ -1962,6 +1962,7 @@ public:
     void noteFrameQueued() { m_framesInFlight.fetch_add(1, std::memory_order_relaxed); }
     // Bumped when a replaced device drops everything resident.
     uint32_t generation() const { return m_generation.load(std::memory_order_acquire); }
+    bool lost() const { return m_lost.load(std::memory_order_acquire); }
     // The worker's caps once its probe has measured them, else null.
     static const ore::ReplayCaps* pageCaps()
     {
@@ -2165,7 +2166,7 @@ private:
     int m_height = 0;
     bool m_inkbleed = false;
     bool m_retired = false;
-    bool m_lost = false;
+    std::atomic<bool> m_lost{false};
     uint32_t m_owner = 0;
     rcp<WebGPUWorkDone> m_workDone = make_rcp<WebGPUWorkDone>();
 };

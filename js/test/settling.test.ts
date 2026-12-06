@@ -289,6 +289,75 @@ test("A paused instance doesn't report settled", async () => {
   expect(r.isSettled).toBe(false);
 });
 
+/** Has the renderer report whether replay still needs frames, as WebGL2's does. */
+function reportNeedsFrames(r: rive.Rive, needs: () => boolean) {
+  Object.defineProperty((r as any).renderer, "needsFrames", {
+    value: needs,
+    configurable: true,
+  });
+}
+
+function setHidden(hidden: boolean) {
+  Object.defineProperty(document, "hidden", { value: hidden, configurable: true });
+  document.dispatchEvent(new Event("visibilitychange"));
+}
+
+test("A paused instance keeps drawing while the renderer needs frames", async () => {
+  const r = await loadRive({ autoplay: false });
+  let needs = true;
+  reportNeedsFrames(r, () => needs);
+  const draw = jest.spyOn((r as any).artboard, "draw");
+  r.drawFrame();
+  for (let i = 0; i < 3; i++) {
+    expect(frameQueue.size).toBe(1);
+    const drawn = draw.mock.calls.length;
+    runFrame(16);
+    // Drawing records the frame's GPU passes again.
+    expect(draw.mock.calls.length).toBe(drawn + 1);
+  }
+  needs = false;
+  runFrame(16);
+  expect(frameQueue.size).toBe(0);
+});
+
+test("A playing instance doesn't settle while the renderer needs frames", async () => {
+  const r = await loadSettled();
+  let needs = true;
+  reportNeedsFrames(r, () => needs);
+  r.drawFrame();
+  runFrames(60);
+  expect(r.isSettled).toBe(false);
+  expect(frameQueue.size).toBe(1);
+  needs = false;
+  runUntilSettled(r);
+  expect(r.isSettled).toBe(true);
+});
+
+test("A paused instance shown again resumes while the renderer needs frames", async () => {
+  const r = await loadRive({ autoplay: false });
+  reportNeedsFrames(r, () => true);
+  r.drawFrame();
+  try {
+    setHidden(true);
+    expect(frameQueue.size).toBe(0);
+    setHidden(false);
+    expect(frameQueue.size).toBe(1);
+  } finally {
+    delete (document as any).hidden;
+  }
+});
+
+test("A paused instance with no drawing surface doesn't schedule frames", async () => {
+  const r = await loadRive({ autoplay: false });
+  reportNeedsFrames(r, () => true);
+  r.drawFrame();
+  expect(frameQueue.size).toBe(1);
+  // Nothing replays without a surface, so nothing could change what it needs.
+  (r as any).canvas.width = 0;
+  runFrame(16);
+  expect(frameQueue.size).toBe(0);
+});
+
 describe("gamepads", () => {
   const originalGetGamepads = navigator.getGamepads;
   let gamepads: any[] = [];

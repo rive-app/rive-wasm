@@ -906,6 +906,11 @@ public:
     void detachSession();
     bool deferredActive() const { return m_session != nullptr; }
     uint64_t screenTarget() const { return m_screenTarget; }
+    uint32_t pendingShaderBuilds() const
+    {
+        return m_session != nullptr ? m_session->pendingShaderBuilds() : 0;
+    }
+    bool needsFrames() const { return m_session != nullptr && m_session->needsFrames(); }
 
 #ifdef RIVE_WEBGL2_REPLAY_WORKER
     // Replays frames the page recorded for another renderer, so images this
@@ -1750,6 +1755,7 @@ public:
     void noteFrameQueued() { m_framesInFlight.fetch_add(1, std::memory_order_relaxed); }
     // Bumped when a restored context replaces everything resident.
     uint32_t generation() const { return m_generation.load(std::memory_order_acquire); }
+    bool lost() const { return m_lost.load(std::memory_order_acquire); }
     // The worker's caps once the page's probe has measured them, else null.
     static const ore::ReplayCaps* pageCaps()
     {
@@ -1958,7 +1964,7 @@ private:
     int m_height = 0;
     bool m_inkbleed = false;
     bool m_retired = false;
-    bool m_lost = false;
+    std::atomic<bool> m_lost{false};
     uint32_t m_owner = 0;
     rcp<cmd::WebGPUFrames> m_gpuFrames = make_rcp<cmd::WebGPUFrames>();
 };
@@ -2467,6 +2473,8 @@ EMSCRIPTEN_BINDINGS(RiveWASM_WebGL2)
         .function("attachSession", &WebGL2Renderer::attachSession, allow_raw_pointers())
         .function("detachSession", &WebGL2Renderer::detachSession)
         .function("deferredActive", &WebGL2Renderer::deferredActive)
+        .function("pendingShaderBuilds", &WebGL2Renderer::pendingShaderBuilds)
+        .function("needsFrames", &WebGL2Renderer::needsFrames)
 #endif
         .function("restoreClipRect", &WebGL2Renderer::restoreClipRect);
     class_<RenderImage>("RenderImage")
@@ -2491,6 +2499,8 @@ EMSCRIPTEN_BINDINGS(RiveWASM_WebGL2)
         .function("deferredActive", &WebGL2WorkerRenderer::deferredActive)
         .function("acceptsFrame", &WebGL2WorkerRenderer::acceptsFrame)
         .function("contextRestored", &WebGL2WorkerRenderer::contextRestored)
+        .function("pendingShaderBuilds", &WebGL2WorkerRenderer::pendingShaderBuilds)
+        .function("needsFrames", &WebGL2WorkerRenderer::needsFrames)
         .function("surfaceRef", &WebGL2WorkerRenderer::surfaceRef);
     function("makeWorkerRenderer", &makeWorkerRenderer, allow_raw_pointers());
 #endif
