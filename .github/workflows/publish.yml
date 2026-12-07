@@ -15,10 +15,36 @@ on:
         type: boolean
         default: false
 
+# One release at a time; never cancel one mid-flight.
+concurrency:
+  group: js-release
+  cancel-in-progress: false
+
 jobs:
+  # The commit to release, read when the run leaves the concurrency queue rather than
+  # at dispatch, so a release queued behind another starts from the version bump that
+  # one synced back instead of computing the same version again. build_wasm and
+  # publish_job both check it out, so the wasm and the tag come from one commit.
+  resolve:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      sha: ${{ steps.sha.outputs.sha }}
+    steps:
+      - name: Resolve ${{ github.ref_name }}
+        id: sha
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          sha="$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_REF_NAME" --jq .sha)"
+          echo "Releasing $GITHUB_REF_NAME at $sha (dispatched at $GITHUB_SHA)"
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+
   # The wasm does not depend on the version, so it builds before release-it
   # bumps anything and a failed build publishes nothing.
   build_wasm:
+    needs: resolve
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -38,6 +64,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: ${{ needs.resolve.outputs.sha }}
           submodules: true
           token: ${{ secrets.PAT_GITHUB }}
       - name: Checkout Rive Renderer Repo
@@ -96,8 +123,11 @@ jobs:
           if-no-files-found: error
 
   publish_job:
-    needs: build_wasm
+    needs: [resolve, build_wasm]
     runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      pushed: ${{ steps.pushed.outputs.pushed }}
     permissions:
       id-token: write # Required for OIDC
       contents: write # allows release-it to create the GitHub Release via GITHUB_TOKEN
@@ -105,6 +135,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: ${{ needs.resolve.outputs.sha }}
           fetch-depth: 0
           submodules: true
           token: ${{ secrets.PAT_GITHUB }}
@@ -124,6 +155,43 @@ jobs:
         with:
           node-version: "24"
           registry-url: "https://registry.npmjs.org"
+
+      # The version release-it is about to produce, to name the release branch.
+      - name: Determine release version
+        id: version
+        working-directory: ./js
+        env:
+          INCREMENT: ${{ inputs.major && 'major' || inputs.minor && 'minor' || 'patch' }}
+        run: |
+          current="$(node -p "require('./package.json').version")"
+          if [[ ! "$current" =~ ^([0-9]+)\.([0-9]+)\.([0-9]+)$ ]]; then
+            echo "::error::js/package.json version '$current' is not a stable X.Y.Z version" >&2
+            exit 1
+          fi
+          major="${BASH_REMATCH[1]}"; minor="${BASH_REMATCH[2]}"; patch="${BASH_REMATCH[3]}"
+          case "$INCREMENT" in
+            major) version="$((major + 1)).0.0" ;;
+            minor) version="${major}.$((minor + 1)).0" ;;
+            *)     version="${major}.${minor}.$((patch + 1))" ;;
+          esac
+          # publish:all skips versions already on npm, so a stale package.json would
+          # "publish" nothing and only fail later at the tag push. Stop before that.
+          if git ls-remote --exit-code --tags origin "refs/tags/$version" > /dev/null; then
+            echo "::error::$version is already tagged; js/package.json ($current) is behind the last release" >&2
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "Releasing $current -> $version"
+
+      # Release from a fresh branch at the dispatched commit. release-it pushes a branch
+      # with no upstream via --set-upstream, so the push can't be rejected when downstream
+      # sync moves the dispatched branch while the packages are published. That matters more
+      # here than on iOS/Android: release-it publishes to npm (after:version:bump) BEFORE it
+      # pushes, so a rejected push used to leave npm ahead of git, and the next dispatch
+      # computed the same, already-published version. sync-branch brings the release commits
+      # onto the dispatched branch afterwards.
+      - name: Create release branch
+        run: git checkout -b "release/${{ steps.version.outputs.version }}"
       - name: Install modules
         run: cd js && npm install
       - uses: actions/download-artifact@v4
@@ -141,6 +209,24 @@ jobs:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
           PAT_GITHUB: ${{ secrets.PAT_GITHUB }}
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      # Once the release branch is on the remote (npm is published by then), sync-branch
+      # has to bring it onto the dispatched branch even if a later step fails: release-it
+      # creating the GitHub release after the push, or the npm availability check below.
+      # So this runs on failure too and checks the remote rather than the step result.
+      # Not in a dry run: nothing was pushed.
+      - name: Mark release pushed
+        id: pushed
+        if: ${{ always() && !inputs.dry_run }}
+        env:
+          BRANCH: release/${{ steps.version.outputs.version }}
+        run: |
+          remote="$(git ls-remote origin "refs/heads/$BRANCH" | cut -f1)"
+          if [ -n "$remote" ] && [ "$remote" = "$(git rev-parse HEAD)" ]; then
+            echo "pushed=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "$BRANCH is not on the remote at $(git rev-parse HEAD) (remote: ${remote:-none}); nothing to sync"
+          fi
 
       # Registry propagation can lag well past the retry window for some
       # packages, so only the core packages fail the job; the rest warn.
@@ -205,3 +291,48 @@ jobs:
           Run: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
 
           cc @zplata"
+
+  sync-branch:
+    name: Bring release commits onto ${{ github.ref_name }}
+    runs-on: ubuntu-latest
+    needs: publish_job
+    # Runs after a failed npm availability check too, as long as release-it pushed (see
+    # "Mark release pushed").
+    if: ${{ always() && needs.publish_job.outputs.pushed == 'true' }}
+    env:
+      BRANCH: release/${{ needs.publish_job.outputs.version }}
+      TARGET: ${{ github.ref_name }}
+    steps:
+      - name: Check out release branch
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ env.BRANCH }}
+          fetch-depth: 0
+          token: ${{ secrets.PAT_GITHUB }}
+
+      - name: Git config
+        run: |
+          git config --local user.email 'hello@rive.app'
+          git config --local user.name ${{ github.actor }}
+
+      # Fast-forwards the target when nothing landed during the release (same history as
+      # before); otherwise merges, which keeps the tagged commit in the target's history.
+      # Retries if downstream sync moves the target between fetch and push.
+      - name: Merge target and push
+        run: |
+          for attempt in 1 2 3 4 5; do
+            git fetch origin "$TARGET"
+            if ! git merge --no-edit "origin/$TARGET"; then
+              git merge --abort
+              echo "::error::Release commits conflict with $TARGET; $BRANCH is kept for a manual merge"
+              exit 1
+            fi
+            if git push origin "HEAD:$TARGET"; then
+              git push origin --delete "$BRANCH"
+              exit 0
+            fi
+            echo "$TARGET moved during push (attempt $attempt), retrying"
+            sleep $((attempt * 10))
+          done
+          echo "::error::Could not push release commits to $TARGET; $BRANCH is kept for a manual merge"
+          exit 1

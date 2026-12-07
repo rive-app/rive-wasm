@@ -5,7 +5,8 @@
   "git": {
     "addUntrackedFiles": true,
     "commitMessage": "chore: tag ${version}",
-    "requireCleanWorkingDir": false
+    "requireCleanWorkingDir": false,
+    "requireUpstream": false
   },
   "github": {
     "release": true,
