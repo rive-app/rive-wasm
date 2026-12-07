@@ -1,6 +1,6 @@
 {
   "name": "@rive-app/webgpu",
-  "version": "2.57.1",
+  "version": "2.58.0",
   "description": "Experimental: Rive web runtime with the WebGPU renderer, using threads on cross-origin isolated pages. Rive is an agent-native 2D and 3D engine for games, apps, and interactive UI.",
   "main": "rive.js",
   "homepage": "https://rive.app",
