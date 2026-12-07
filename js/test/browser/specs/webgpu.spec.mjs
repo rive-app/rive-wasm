@@ -33,6 +33,7 @@ import {
   allowErrors,
   canvasPixels,
   compareImages,
+  expectLaneMagenta,
   expectPixel,
 } from "../fixtures.mjs";
 
@@ -657,6 +658,24 @@ test.describe("isolated page, GPU Canvas", () => {
     );
     expect(diff.max, JSON.stringify(diff)).toBeLessThanOrEqual(1);
   });
+
+  // fixture/lane_shader.riv, as in lane.spec.mjs.
+  for (const onWorker of [true, false]) {
+    test(`a worker file's image reads no width until it has pixels, replayed on the ${onWorker ? "worker" : "page"}`, async ({
+      page,
+    }) => {
+      await page.evaluate(
+        (on) => rive.RuntimeLoader.setReplayWorker(on),
+        onWorker,
+      );
+      expect(
+        await expectLaneMagenta(page, "fixture/lane_shader.riv", [
+          "shaded lane width in init 0",
+          "shaded lane baked at width 256",
+        ]),
+      ).toBe(onWorker);
+    });
+  }
 });
 
 test("without a WebGPU adapter, @rive-app/webgpu fails before loading its wasm", async ({

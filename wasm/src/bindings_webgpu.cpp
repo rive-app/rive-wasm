@@ -150,6 +150,7 @@ public:
     // frame does not draw before the browser has the image. With the replay
     // worker enabled, the image is shared and decoded on the worker too.
     rcp<RenderImage> decodeImage(Span<const uint8_t> bytes) override;
+    bool decodesLaneImages() const override { return true; }
 
 private:
     // Made by the immediate factory too, so the image holds its pixels until

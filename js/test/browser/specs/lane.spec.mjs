@@ -4,7 +4,7 @@
 // fixture/lane_host.riv: its script decodes a game with Isolation.process,
 // presses it, logs the score that came back, has it fetch, logs what that
 // came to and stops it, which ends the Worker.
-import { test, expect, expectPixel, openHarness } from "../fixtures.mjs";
+import { test, expect, expectLaneMagenta, openHarness } from "../fixtures.mjs";
 
 // Plays the host with the page's script fetch on or off, until it has logged
 // each of wanted and its Worker ended.
@@ -75,27 +75,11 @@ test("a worker file takes a response larger than its ring", async ({
   ]);
 });
 
-// What the file a fixture's script decodes fills its canvas with. The host's
-// replay makes that file's image, here on a worker with no Image.
-const expectMagenta = async (page, origin, src) => {
-  const said = [];
-  page.on("console", (m) => said.push(m.text()));
+// The page decodes the image of the file a fixture's script decodes, and the
+// replay worker draws it.
+const expectMagenta = async (page, origin, src, wanted) => {
   await openHarness(page, origin, "isolated", "webgl2_threads");
-  const onWorker = await page.evaluate(async (src) => {
-    const state = await window.createRive({
-      src,
-      autoplay: true,
-      enableGPUCanvas: true,
-    });
-    return state.r.renderer?.replaysOnWorker?.() === true;
-  }, src);
-  expect(onWorker).toBe(true);
-  await expect
-    .poll(() => said.some((line) => line.includes("lane isolation process")), {
-      timeout: 20_000,
-    })
-    .toBe(true);
-  await expectPixel(page, page.locator("canvas").last(), 20, 20, [255, 0, 255]);
+  expect(await expectLaneMagenta(page, src, wanted)).toBe(true);
 };
 
 // fixture/lane_image.riv: its script decodes a file that draws a magenta PNG.
@@ -103,13 +87,16 @@ test("a worker file's image is drawn", async ({ page, origin }) => {
   await expectMagenta(page, origin, "fixture/lane_image.riv");
 });
 
-// fixture/lane_shader.riv: the file it decodes samples that PNG in a shader,
-// through a view it takes in init, before the replay has decoded the image.
-test("a worker file's image is sampled through a view", async ({
+// fixture/lane_shader.riv: the file it decodes fills a canvas once from that
+// PNG, through a view it takes when the image first reads a width.
+test("a worker file's image reads no width until it has pixels", async ({
   page,
   origin,
 }) => {
-  await expectMagenta(page, origin, "fixture/lane_shader.riv");
+  await expectMagenta(page, origin, "fixture/lane_shader.riv", [
+    "shaded lane width in init 0",
+    "shaded lane baked at width 256",
+  ]);
 });
 
 // fixture/lane_sound.riv: its script decodes a file whose audio engine plays

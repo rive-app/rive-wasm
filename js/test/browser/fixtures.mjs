@@ -208,3 +208,30 @@ export const expectPixel = async (
     )
     .toEqual(expected);
 };
+
+/**
+ * Plays a fixture whose script decodes a file that fills its canvas magenta
+ * in a Worker, until the console has each of `wanted`. Resolves whether it
+ * replays on the worker.
+ */
+export const expectLaneMagenta = async (page, src, wanted = []) => {
+  const said = [];
+  page.on("console", (m) => said.push(m.text()));
+  const onWorker = await page.evaluate(async (src) => {
+    const state = await window.createRive({
+      src,
+      autoplay: true,
+      enableGPUCanvas: true,
+    });
+    return state.r.renderer?.replaysOnWorker?.() === true;
+  }, src);
+  wanted = ["lane isolation process", ...wanted];
+  await expect
+    .poll(
+      () => wanted.filter((want) => !said.some((line) => line.includes(want))),
+      { timeout: 20_000 },
+    )
+    .toEqual([]);
+  await expectPixel(page, page.locator("canvas").last(), 20, 20, [255, 0, 255]);
+  return onWorker;
+};

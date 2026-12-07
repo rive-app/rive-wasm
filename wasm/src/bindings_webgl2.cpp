@@ -118,6 +118,7 @@ public:
     // import timing; the image is context free until prep() at draw, and the
     // recorder routes it as a foreign image. Defined below WebGL2Factory.
     rcp<RenderImage> decodeImage(Span<const uint8_t> bytes) override;
+    bool decodesLaneImages() const override { return true; }
 
 private:
     // Same routing as decodeImage, so the pixels upload at first draw.
@@ -333,9 +334,6 @@ public:
     {
         m_Width = 0;
         m_Height = 0;
-#if defined(RIVE_CANVAS) && defined(RIVE_ORE)
-        cmd::sniffImageSize(encodedBytes, m_headerWidth, m_headerHeight);
-#endif
 
         // Balanced by the unref() in the exported setWebImage(), which decode_image() calls
         // back asynchronously, once the worker holds the pixels when shared.
@@ -423,27 +421,17 @@ private:
         EMSCRIPTEN_WEBGL_CONTEXT_HANDLE contextGL = 0;
         uint32_t replayBuild = 0;
         rcp<RiveRenderImage> renderImage;
-        // renderImage is the texture a view took before the pixels came.
-        bool awaitsPixels = false;
-        // That texture when the pixels came at another size than the header
-        // gave, kept for the view alone.
-        rcp<RiveRenderImage> viewOnly;
     };
-    Upload& uploadOf(const WebGL2Renderer*);
     RenderImage* upload(WebGL2Renderer*,
                         EMSCRIPTEN_WEBGL_CONTEXT_HANDLE context,
                         Upload&,
                         bool ready,
                         int width,
-                        int height,
-                        bool forView);
+                        int height);
     // Frees this thread's texture and decoded pixels.
     static void release(uint32_t imageID, Upload&);
 
     const uint32_t m_imageID = s_nextWebImageID++;
-    // What its header says, read before the browser decodes it.
-    int m_headerWidth = 0;
-    int m_headerHeight = 0;
     bool m_readyToUpload = false;
     Upload m_page;
 #ifdef RIVE_WEBGL2_REPLAY_WORKER
@@ -462,14 +450,7 @@ private:
     const std::vector<uint8_t> m_pixels;
 
 public:
-    // forView answers a texture before the pixels come, filled once they do.
-    RenderImage* prep(WebGL2Renderer* webglRenderer,
-                      const EMSCRIPTEN_WEBGL_CONTEXT_HANDLE context,
-                      bool forView = false);
-    bool awaitsPixels(const WebGL2Renderer* webglRenderer)
-    {
-        return uploadOf(webglRenderer).awaitsPixels;
-    }
+    RenderImage* prep(WebGL2Renderer* webglRenderer, const EMSCRIPTEN_WEBGL_CONTEXT_HANDLE context);
 };
 
 EXPORT void setWebImage(WebGL2RenderImage* renderImage, int width, int height)
@@ -534,15 +515,12 @@ WebGL2RenderImage::~WebGL2RenderImage()
 void WebGL2RenderImage::release(uint32_t imageID, Upload& upload)
 {
     ScopedGLContextMakeCurrent makeCurrent(upload.contextGL);
-    for (rcp<RiveRenderImage>* held : {&upload.renderImage, &upload.viewOnly})
+    if (upload.renderImage != nullptr && !makeCurrent.ok())
     {
-        if (*held != nullptr && !makeCurrent.ok())
-        {
-            // Its context died first and took the texture with it.
-            held->release();
-        }
-        held->reset();
+        // Its context died first and took the texture with it.
+        upload.renderImage.release();
     }
+    upload.renderImage.reset();
     delete_image(imageID);
 }
 
@@ -959,7 +937,6 @@ public:
     {
         ScopedGLContextMakeCurrent makeCurrent(m_contextGL);
         m_host.replayer().reset();
-        m_viewImages.clear();
     }
 #endif
 
@@ -1235,37 +1212,6 @@ public:
         return renderImage != nullptr;
     }
 
-#if defined(RIVE_CANVAS) && defined(RIVE_ORE)
-    // The image a GPU view wraps, with a texture before its pixels come.
-    RenderImage* prepViewImage(WebGL2RenderImage* image)
-    {
-        RenderImage* prepped = image->prep(this, m_contextGL, true);
-        bool listed = !image->awaitsPixels(this);
-        for (const rcp<WebGL2RenderImage>& held : m_viewImages)
-        {
-            listed |= held.get() == image;
-        }
-        if (!listed)
-        {
-            m_viewImages.push_back(ref_rcp(image));
-        }
-        return prepped;
-    }
-    void fillViewImages()
-    {
-        for (size_t i = m_viewImages.size(); i-- > 0;)
-        {
-            WebGL2RenderImage* image = m_viewImages[i].get();
-            image->prep(this, m_contextGL);
-            // A dropped image is not kept for a decode that failed.
-            if (image->unique() || !image->awaitsPixels(this))
-            {
-                m_viewImages.erase(m_viewImages.begin() + i);
-            }
-        }
-    }
-#endif
-
 private:
 #if defined(RIVE_CANVAS) && defined(RIVE_ORE)
     void deferredFlush();
@@ -1448,8 +1394,6 @@ private:
     uint64_t m_screenTarget = 0;
     cmd::DeferredInlineHost m_host;
     Renderer* m_target = nullptr;
-    // Images whose view took a texture here before their pixels came.
-    std::vector<rcp<WebGL2RenderImage>> m_viewImages;
 #endif
 #ifdef RIVE_WEBGL2_REPLAY_WORKER
     bool m_onReplayWorker = false;
@@ -1471,20 +1415,8 @@ void WebGL2Factory::unregisterContext(WebGL2Renderer* renderer)
 rive::cmd::DeferredCanvasHost* WebGL2Factory::canvasContentHost() { return activeRenderer(); }
 #endif
 
-WebGL2RenderImage::Upload& WebGL2RenderImage::uploadOf(const WebGL2Renderer* webglRenderer)
-{
-#ifdef RIVE_WEBGL2_REPLAY_WORKER
-    if (webglRenderer->onReplayWorker())
-    {
-        return m_worker;
-    }
-#endif
-    return m_page;
-}
-
 RenderImage* WebGL2RenderImage::prep(WebGL2Renderer* webglRenderer,
-                                     const EMSCRIPTEN_WEBGL_CONTEXT_HANDLE context,
-                                     bool forView)
+                                     const EMSCRIPTEN_WEBGL_CONTEXT_HANDLE context)
 {
 #ifdef RIVE_WEBGL2_REPLAY_WORKER
     if (webglRenderer->onReplayWorker())
@@ -1494,22 +1426,15 @@ RenderImage* WebGL2RenderImage::prep(WebGL2Renderer* webglRenderer,
                       m_worker,
                       m_arrivedOnWorker.load(std::memory_order_acquire),
                       m_workerWidth,
-                      m_workerHeight,
-                      forView);
+                      m_workerHeight);
     }
     if (m_shared)
     {
         decodePageCopy();
-        return upload(webglRenderer,
-                      context,
-                      m_page,
-                      m_pageDecoded,
-                      m_pageWidth,
-                      m_pageHeight,
-                      forView);
+        return upload(webglRenderer, context, m_page, m_pageDecoded, m_pageWidth, m_pageHeight);
     }
 #endif
-    return upload(webglRenderer, context, m_page, m_readyToUpload, m_Width, m_Height, forView);
+    return upload(webglRenderer, context, m_page, m_readyToUpload, m_Width, m_Height);
 }
 
 RenderImage* WebGL2RenderImage::upload(WebGL2Renderer* webglRenderer,
@@ -1517,8 +1442,7 @@ RenderImage* WebGL2RenderImage::upload(WebGL2Renderer* webglRenderer,
                                        Upload& upload,
                                        bool ready,
                                        int width,
-                                       int height,
-                                       bool forView)
+                                       int height)
 {
     uint32_t replayBuild = 0;
 #ifdef RIVE_WEBGL2_REPLAY_WORKER
@@ -1526,103 +1450,57 @@ RenderImage* WebGL2RenderImage::upload(WebGL2Renderer* webglRenderer,
 #endif
     // Only return the existing render image if its from the same context,
     // otherwise we need to re-upload.
-    const bool current =
-        context == upload.contextGL && replayBuild == upload.replayBuild && upload.renderImage;
-    if (current && !upload.awaitsPixels)
+    if (context == upload.contextGL && replayBuild == upload.replayBuild && upload.renderImage)
     {
         return upload.renderImage.get();
     }
-    const bool early = !ready;
-    if (early)
+    if (ready)
     {
-        if (!forView)
+        if (context == upload.contextGL && upload.renderImage)
+        {
+            // The handle outlived the context that owned the texture.
+            upload.renderImage.release();
+        }
+        // A texture past this context's limit would fail to allocate;
+        // draw nothing instead of caching an empty texture as ready.
+        uint32_t maxTextureSize =
+            webglRenderer->renderContextGL()->platformFeatures().maxTextureSize;
+        if ((width > 0 && static_cast<uint32_t>(width) > maxTextureSize) ||
+            (height > 0 && static_cast<uint32_t>(height) > maxTextureSize))
         {
             return nullptr;
         }
-        if (current)
-        {
-            return upload.renderImage.get();
-        }
-        // A view borrows its texture for good, so its image makes one before
-        // the pixels come, at the size its header gives.
-        width = m_headerWidth;
-        height = m_headerHeight;
-        if (width <= 0 || height <= 0)
-        {
-            return nullptr;
-        }
-    }
-    if (context == upload.contextGL && replayBuild != upload.replayBuild)
-    {
-        // The handles outlived the context that owned their textures.
-        upload.renderImage.release();
-        upload.viewOnly.release();
-    }
-    // A texture past this context's limit would fail to allocate;
-    // draw nothing instead of caching an empty texture as ready.
-    uint32_t maxTextureSize = webglRenderer->renderContextGL()->platformFeatures().maxTextureSize;
-    if ((width > 0 && static_cast<uint32_t>(width) > maxTextureSize) ||
-        (height > 0 && static_cast<uint32_t>(height) > maxTextureSize))
-    {
-        return nullptr;
-    }
-    upload.replayBuild = replayBuild;
-    ScopedGLContextMakeCurrent makeCurrent(upload.contextGL = context);
-    GLuint textureId = 0;
-    if (current)
-    {
-        // The pixels came for the texture a view holds.
-        textureId = static_cast<GLuint>(
-            reinterpret_cast<uintptr_t>(upload.renderImage->getTexture()->nativeHandle()));
-    }
-    else
-    {
+        upload.replayBuild = replayBuild;
+        ScopedGLContextMakeCurrent makeCurrent(upload.contextGL = context);
+        GLuint textureId = 0;
         glGenTextures(1, &textureId);
-    }
-    glActiveTexture(GL_TEXTURE0);
-    glBindTexture(GL_TEXTURE_2D, textureId);
-    webglRenderer->renderContextGL()->state()->bindBuffer(GL_PIXEL_UNPACK_BUFFER, 0);
-    if (early)
-    {
-        // Clear until then, and complete, so sampling it is defined.
-        const uint8_t clear[4] = {};
-        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, 1, 1, 0, GL_RGBA, GL_UNSIGNED_BYTE, clear);
-    }
-    else if (!m_pixels.empty())
-    {
-        glTexImage2D(GL_TEXTURE_2D,
-                     0,
-                     GL_RGBA8,
-                     width,
-                     height,
-                     0,
-                     GL_RGBA,
-                     GL_UNSIGNED_BYTE,
-                     m_pixels.data());
-    }
-    else
-    {
-        upload_image(emscripten_webgl_get_current_context(), m_imageID);
-    }
-    glGenerateMipmap(GL_TEXTURE_2D);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-    if (current)
-    {
-        upload.awaitsPixels = false;
-        if (width == m_headerWidth && height == m_headerHeight)
+        glActiveTexture(GL_TEXTURE0);
+        glBindTexture(GL_TEXTURE_2D, textureId);
+        webglRenderer->renderContextGL()->state()->bindBuffer(GL_PIXEL_UNPACK_BUFFER, 0);
+        if (!m_pixels.empty())
         {
-            return upload.renderImage.get();
+            glTexImage2D(GL_TEXTURE_2D,
+                         0,
+                         GL_RGBA8,
+                         width,
+                         height,
+                         0,
+                         GL_RGBA,
+                         GL_UNSIGNED_BYTE,
+                         m_pixels.data());
         }
-        // A draw sizes itself by its texture, so it gets one of its own.
-        upload.viewOnly = std::move(upload.renderImage);
-        return this->upload(webglRenderer, context, upload, ready, width, height, forView);
+        else
+        {
+            upload_image(emscripten_webgl_get_current_context(), m_imageID);
+        }
+        glGenerateMipmap(GL_TEXTURE_2D);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+        upload.renderImage = make_rcp<RiveRenderImage>(
+            webglRenderer->renderContextGL()->adoptImageTexture(width, height, textureId));
     }
-    upload.renderImage = make_rcp<RiveRenderImage>(
-        webglRenderer->renderContextGL()->adoptImageTexture(width, height, textureId));
-    upload.awaitsPixels = early;
     return upload.renderImage.get();
 }
 
@@ -1709,21 +1587,6 @@ public:
         return image;
     }
 
-    RenderImage* prepViewImage(RenderImage* image) override
-    {
-        if (auto* webglImage = lite_rtti_cast<WebGL2RenderImage*>(image))
-        {
-            return m_renderer->prepViewImage(webglImage);
-        }
-        return image;
-    }
-
-    void beginOreFrame() override
-    {
-        m_renderer->fillViewImages();
-        HostFrameSink::beginOreFrame();
-    }
-
 private:
     WebGL2Renderer* m_renderer;
 };
@@ -1782,7 +1645,6 @@ void WebGL2Renderer::detachSession()
     m_screenTarget = 0;
     m_host.bindSession(nullptr);
     m_host.replayer().reset();
-    m_viewImages.clear();
     // The context this points at dies with us; caps are plain values and the
     // session is spent anyway, so they stay bound.
     session->bindRenderContext(nullptr);
@@ -2179,7 +2041,7 @@ EXPORT void riveReplaySurfaceRelease(ReplaySurface* surface)
 rcp<RenderImage> WebGL2Factory::decodeImage(Span<const uint8_t> encodedBytes)
 {
 #ifdef RIVE_WEBGL2_REPLAY_WORKER
-    // The replay makes a lane file's images, and a worker has no Image.
+    // For a decode left in the stream, as a worker has no Image.
     // Asked only once it is enabled, as asking would start it.
     if (s_replayWorkerEnabled.load(std::memory_order_relaxed) &&
         ReplayWorker::Instance().onWorker())
