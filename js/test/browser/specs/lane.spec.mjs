@@ -4,7 +4,13 @@
 // fixture/lane_host.riv: its script decodes a game with Isolation.process,
 // presses it, logs the score that came back, has it fetch, logs what that
 // came to and stops it, which ends the Worker.
-import { test, expect, expectLaneMagenta, openHarness } from "../fixtures.mjs";
+import {
+  test,
+  expect,
+  expectMagenta,
+  openHarness,
+  SHADED,
+} from "../fixtures.mjs";
 
 // Plays the host with the page's script fetch on or off, until it has logged
 // each of wanted and its Worker ended.
@@ -75,29 +81,35 @@ test("a worker file takes a response larger than its ring", async ({
   ]);
 });
 
-// The page decodes the image of the file a fixture's script decodes, and the
-// replay worker draws it.
-const expectMagenta = async (page, origin, src, wanted) => {
-  await openHarness(page, origin, "isolated", "webgl2_threads");
-  expect(await expectLaneMagenta(page, src, wanted)).toBe(true);
-};
-
 // fixture/lane_image.riv: its script decodes a file that draws a magenta PNG.
+// The page decodes that image and the replay worker draws it.
 test("a worker file's image is drawn", async ({ page, origin }) => {
-  await expectMagenta(page, origin, "fixture/lane_image.riv");
+  await openHarness(page, origin, "isolated", "webgl2_threads");
+  expect(
+    await expectMagenta(page, { src: "fixture/lane_image.riv" }, [
+      "lane isolation process",
+    ]),
+  ).toBe(true);
 });
 
-// fixture/lane_shader.riv: the file it decodes fills a canvas once from that
-// PNG, through a view it takes when the image first reads a width.
-test("a worker file's image reads no width until it has pixels", async ({
-  page,
-  origin,
-}) => {
-  await expectMagenta(page, origin, "fixture/lane_shader.riv", [
-    "shaded lane width in init 0",
-    "shaded lane baked at width 256",
-  ]);
-});
+// The worker has an image's pixels before a page that draws it does. An image
+// the page decodes itself is for any canvas, and both threads decode it.
+for (const { says, ...file } of [
+  ...SHADED,
+  { ...SHADED[0], pageDecodes: true },
+]) {
+  for (const useReplayWorker of [true, false]) {
+    test(`${file.src}${file.pageDecodes ? ", decoded by the page," : ""} reads no width until the ${useReplayWorker ? "worker" : "page"} that draws it has the pixels`, async ({
+      page,
+      origin,
+    }) => {
+      await openHarness(page, origin, "isolated", "webgl2_threads");
+      expect(
+        await expectMagenta(page, { ...file, useReplayWorker }, says),
+      ).toBe(useReplayWorker);
+    });
+  }
+}
 
 // fixture/lane_sound.riv: its script decodes a file whose audio engine plays
 // sines at half of full scale. A Worker has no audio, so its page plays them.

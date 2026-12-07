@@ -33,8 +33,9 @@ import {
   allowErrors,
   canvasPixels,
   compareImages,
-  expectLaneMagenta,
+  expectMagenta,
   expectPixel,
+  SHADED,
 } from "../fixtures.mjs";
 
 const ORANGE = [230, 77, 26];
@@ -659,22 +660,23 @@ test.describe("isolated page, GPU Canvas", () => {
     expect(diff.max, JSON.stringify(diff)).toBeLessThanOrEqual(1);
   });
 
-  // fixture/lane_shader.riv, as in lane.spec.mjs.
-  for (const onWorker of [true, false]) {
-    test(`a worker file's image reads no width until it has pixels, replayed on the ${onWorker ? "worker" : "page"}`, async ({
-      page,
-    }) => {
-      await page.evaluate(
-        (on) => rive.RuntimeLoader.setReplayWorker(on),
-        onWorker,
-      );
-      expect(
-        await expectLaneMagenta(page, "fixture/lane_shader.riv", [
-          "shaded lane width in init 0",
-          "shaded lane baked at width 256",
-        ]),
-      ).toBe(onWorker);
-    });
+  // As in lane.spec.mjs. The page draws where it has no worker, and for an
+  // instance that turns the worker down.
+  for (const { src, says } of SHADED) {
+    for (const draws of ["worker", "page", "instance"]) {
+      test(`${src} reads no width until the ${draws} that draws it has the pixels`, async ({
+        page,
+      }) => {
+        await page.evaluate(
+          (on) => rive.RuntimeLoader.setReplayWorker(on),
+          draws !== "page",
+        );
+        const params = { src, useReplayWorker: draws !== "instance" };
+        expect(await expectMagenta(page, params, says)).toBe(
+          draws === "worker",
+        );
+      });
+    }
   }
 });
 
@@ -760,8 +762,7 @@ test.describe("colour modulation over a cached artboard", () => {
   });
 });
 
-// In a session, so only the worker decodes it: WebGL2's page never lets go of
-// an image it can't decode itself.
+// In a session, so only the worker decodes it.
 test("@rive-app/webgl2 frees an image its replay worker can't decode", async ({
   page,
   origin,
@@ -770,4 +771,30 @@ test("@rive-app/webgl2 frees an image its replay worker can't decode", async ({
   await openHarness(page, origin, "isolated", "webgl2_threads");
   await page.evaluate(() => rive.RuntimeLoader.setReplayWorker(true));
   await expectUndecodableImageFreed(page, errors, true);
+});
+
+// The page decodes with an Image it keeps in runtime.images until the image
+// is freed.
+test("@rive-app/webgl2 frees an image its page can't decode", async ({
+  page,
+  origin,
+}) => {
+  await openHarness(page, origin, "plain", "webgl2");
+  const atDecode = await page.evaluate(async () => {
+    const runtime = await rive.RuntimeLoader.awaitInstance();
+    runtime.decodeImage(
+      new Uint8Array([1, 2, 3, 4]),
+      (image) => image.unref(),
+      null,
+    );
+    return runtime.images.size;
+  });
+  expect(atDecode).toBe(1);
+  await expect
+    .poll(() =>
+      page.evaluate(
+        async () => (await rive.RuntimeLoader.awaitInstance()).images.size,
+      ),
+    )
+    .toBe(0);
 });

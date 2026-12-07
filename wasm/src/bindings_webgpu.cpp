@@ -141,14 +141,22 @@ public:
     {
         m_renderer = renderer;
         m_everBound = m_everBound || renderer != nullptr;
+        if (renderer != nullptr)
+        {
+            settleImages(true);
+        }
     }
     bool everBound() const { return m_everBound; }
     // A worker renderer hears of our death as an attachment instead.
-    void claim() { m_everBound = true; }
+    void claim()
+    {
+        m_everBound = true;
+        settleImages(false);
+    }
 
     // Decodes through the immediate factory, as WebGL2 does, so a static first
-    // frame does not draw before the browser has the image. With the replay
-    // worker enabled, the image is shared and decoded on the worker too.
+    // frame does not draw before the browser has the image. The worker decodes
+    // it too unless a page renderer holds this session.
     rcp<RenderImage> decodeImage(Span<const uint8_t> bytes) override;
     bool decodesLaneImages() const override { return true; }
 
@@ -166,8 +174,13 @@ private:
         return caps;
     }
 
+    // Tells the images decoded before a renderer attached which thread draws
+    // them. Defined below WebGPURenderImage.
+    void settleImages(bool onPage);
+
     WebGPURenderer* m_renderer = nullptr;
     bool m_everBound = false;
+    std::vector<rcp<RenderImage>> m_unsettled;
 };
 #endif
 
@@ -400,9 +413,28 @@ public:
     // Page only.
     void sizeKnown(int width, int height)
     {
+        if (!m_workerSizes)
+        {
+            return;
+        }
         m_Width = width;
         m_Height = height;
         decodedAsync();
+    }
+    // A script takes a size to mean the pixels are there to draw, so a
+    // session's image reads none until the thread that draws it has them.
+    void holdSize() { m_workerSizes = false; }
+    void drawnOnPage(bool onPage)
+    {
+        m_workerSizes = !onPage;
+        if (onPage)
+        {
+            decodePageCopy();
+        }
+        else if (m_arrivedOnWorker.load(std::memory_order_acquire))
+        {
+            sizeKnown(m_workerWidth, m_workerHeight);
+        }
     }
 #endif
 
@@ -493,10 +525,13 @@ private:
     RenderImage* prepOnWorker(WebGPURenderer*);
 
     const bool m_shared = false;
+    // Whether the worker's pixels give a shared image its size. The page's
+    // copy always does.
+    bool m_workerSizes = true;
     // Page only: the encoded bytes the page's copy decodes from.
     std::vector<uint8_t> m_encoded;
     std::atomic<bool> m_arrivedOnWorker{false};
-    // Worker only, once arrived.
+    // Written by the worker before it says it arrived.
     int m_workerWidth = 0;
     int m_workerHeight = 0;
     Upload m_worker;
@@ -1834,12 +1869,30 @@ void WebGPURenderer::deferredFlush()
 rcp<RenderImage> WebGPUDeferredSession::decodeImage(Span<const uint8_t> bytes)
 {
 #ifdef RIVE_WEBGPU_REPLAY_WORKER
-    if (s_replayWorkerEnabled.load(std::memory_order_relaxed))
+    // Only the worker draws for a session no page renderer holds.
+    if (m_renderer == nullptr && s_replayWorkerEnabled.load(std::memory_order_relaxed))
     {
-        return make_rcp<WebGPURenderImage>(bytes, true);
+        auto image = make_rcp<WebGPURenderImage>(bytes, true);
+        if (!m_everBound)
+        {
+            image->holdSize();
+            m_unsettled.push_back(image);
+        }
+        return image;
     }
 #endif
     return WebGPUFactory::Instance()->decodeImage(bytes);
+}
+
+void WebGPUDeferredSession::settleImages(bool onPage)
+{
+#ifdef RIVE_WEBGPU_REPLAY_WORKER
+    for (const rcp<RenderImage>& image : m_unsettled)
+    {
+        static_cast<WebGPURenderImage*>(image.get())->drawnOnPage(onPage);
+    }
+    m_unsettled.clear();
+#endif
 }
 
 rcp<RenderImage> WebGPUDeferredSession::onMakeImageFromPixels(uint32_t width,

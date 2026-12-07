@@ -210,22 +210,32 @@ export const expectPixel = async (
 };
 
 /**
- * Plays a fixture whose script decodes a file that fills its canvas magenta
- * in a Worker, until the console has each of `wanted`. Resolves whether it
- * replays on the worker.
+ * Plays a fixture that fills its canvas magenta from a picture, until the
+ * console has each of `wanted`. With `pageDecodes` the page decodes the
+ * file's images itself. Resolves whether it replays on the worker.
  */
-export const expectLaneMagenta = async (page, src, wanted = []) => {
+export const expectMagenta = async (page, params, wanted = []) => {
   const said = [];
   page.on("console", (m) => said.push(m.text()));
-  const onWorker = await page.evaluate(async (src) => {
+  const onWorker = await page.evaluate(async ({ pageDecodes, ...params }) => {
+    if (pageDecodes) {
+      params.assetLoader = (asset, bytes) => {
+        if (!asset.isImage) return false;
+        // Copied, as the bytes are the runtime's until this returns.
+        rive.decodeImage(bytes.slice()).then((image) => {
+          asset.setRenderImage(image);
+          image.unref();
+        });
+        return true;
+      };
+    }
     const state = await window.createRive({
-      src,
       autoplay: true,
       enableGPUCanvas: true,
+      ...params,
     });
     return state.r.renderer?.replaysOnWorker?.() === true;
-  }, src);
-  wanted = ["lane isolation process", ...wanted];
+  }, params);
   await expect
     .poll(
       () => wanted.filter((want) => !said.some((line) => line.includes(want))),
@@ -235,3 +245,18 @@ export const expectLaneMagenta = async (page, src, wanted = []) => {
   await expectPixel(page, page.locator("canvas").last(), 20, 20, [255, 0, 255]);
   return onWorker;
 };
+
+// fixture/lane_shaded.riv takes a view of its picture when a width first
+// shows and fills a canvas from it once. lane_shader.riv decodes that file
+// into a Worker, where the picture never has a width in init.
+export const SHADED = [
+  { src: "fixture/lane_shaded.riv", says: ["shaded lane baked at width 256"] },
+  {
+    src: "fixture/lane_shader.riv",
+    says: [
+      "lane isolation process",
+      "shaded lane width in init 0",
+      "shaded lane baked at width 256",
+    ],
+  },
+];

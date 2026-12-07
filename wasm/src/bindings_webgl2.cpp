@@ -104,9 +104,17 @@ public:
     {
         m_renderer = renderer;
         m_everBound = m_everBound || renderer != nullptr;
+        if (renderer != nullptr)
+        {
+            settleImages(true);
+        }
     }
     // A worker renderer hears of our death as an attachment instead.
-    void claim() { m_everBound = true; }
+    void claim()
+    {
+        m_everBound = true;
+        settleImages(false);
+    }
     // A claim is for the session's whole life, not just the attachment: detach
     // resets the frame and drops the ore context the recorded stream created
     // its resources against, so a second renderer would replay against nothing.
@@ -126,9 +134,14 @@ private:
                                            uint32_t height,
                                            Span<const uint8_t> rgbaPremul) override;
 
+    // Tells the images decoded before a renderer attached which thread draws
+    // them. Defined below WebGL2RenderImage.
+    void settleImages(bool onPage);
+
     // The renderer currently replaying this session, null while unattached.
     WebGL2Renderer* m_renderer = nullptr;
     bool m_everBound = false;
+    std::vector<rcp<RenderImage>> m_unsettled;
 };
 #endif
 
@@ -270,6 +283,7 @@ EM_JS(
         {
             Module["_setWebImage"](renderImage, image.width, image.height);
         };
+        image.onerror = function() { Module["_riveWebImageUndecodable"](renderImage); };
     });
 
 #ifdef RIVE_WEBGL2_REPLAY_WORKER
@@ -282,6 +296,7 @@ EM_JS(void, decode_page_copy, (uintptr_t renderImage, uint32_t imageID), {
         Module["images"].set(imageID, image);
         Module["_riveWebImagePageDecoded"](renderImage, image.width, image.height);
     };
+    image.onerror = function() { Module["_riveWebImageUndecodable"](renderImage); };
 });
 #endif
 
@@ -380,6 +395,12 @@ public:
 
     void setWebImage(int width, int height)
     {
+#ifdef RIVE_WEBGL2_REPLAY_WORKER
+        if (m_shared && !hasPixelsWhereDrawn())
+        {
+            return;
+        }
+#endif
         m_Width = width;
         m_Height = height;
         m_readyToUpload = true;
@@ -410,7 +431,49 @@ public:
         m_pageWidth = width;
         m_pageHeight = height;
         m_pageDecoded = true;
+        if (m_sizedBy != SizedBy::worker && hasPixelsWhereDrawn())
+        {
+            m_Width = width;
+            m_Height = height;
+        }
         decodedAsync();
+    }
+    // A script takes a size to mean the pixels are there to draw, so a shared
+    // image reads none until each thread that draws it has them.
+    void holdSize() { m_sizedBy = SizedBy::nothing; }
+    void drawnOnPage(bool onPage)
+    {
+        m_sizedBy = onPage ? SizedBy::page : SizedBy::worker;
+        if (onPage)
+        {
+            decodePageCopy();
+        }
+        if (hasPixelsWhereDrawn())
+        {
+            setWebImage(onPage ? m_pageWidth : m_workerWidth,
+                        onPage ? m_pageHeight : m_workerHeight);
+        }
+    }
+    void drawnAnywhere()
+    {
+        m_sizedBy = SizedBy::both;
+        decodePageCopy();
+    }
+    bool hasPixelsWhereDrawn() const
+    {
+        const bool onWorker = m_arrivedOnWorker.load(std::memory_order_acquire);
+        switch (m_sizedBy)
+        {
+            case SizedBy::worker:
+                return onWorker;
+            case SizedBy::page:
+                return m_pageDecoded;
+            case SizedBy::both:
+                return onWorker && m_pageDecoded;
+            case SizedBy::nothing:
+                break;
+        }
+        return false;
     }
 #endif
 
@@ -436,6 +499,15 @@ private:
     Upload m_page;
 #ifdef RIVE_WEBGL2_REPLAY_WORKER
     const bool m_shared = false;
+    // Whose pixels give a shared image its size.
+    enum class SizedBy : uint8_t
+    {
+        worker,
+        page,
+        both,
+        nothing,
+    };
+    SizedBy m_sizedBy = SizedBy::worker;
     // Only a renderer the page keeps decodes a shared image here.
     bool m_pageDecoding = false;
     bool m_pageDecoded = false;
@@ -460,6 +532,9 @@ EXPORT void setWebImage(WebGL2RenderImage* renderImage, int width, int height)
     // A decode finishes after the file loaded; instances that stopped drawing need to redraw.
     EM_ASM({ Module["onAssetChange"] && Module["onAssetChange"](); });
 }
+
+// The page could not decode it, so the reference its decode took goes.
+EXPORT void riveWebImageUndecodable(WebGL2RenderImage* renderImage) { renderImage->unref(); }
 
 #ifdef RIVE_WEBGL2_REPLAY_WORKER
 EXPORT void riveReplayWorkerImageArrived(WebGL2RenderImage* renderImage, int width, int height)
@@ -1654,10 +1729,29 @@ void WebGL2Renderer::detachSession()
 rcp<RenderImage> WebGL2DeferredSession::decodeImage(Span<const uint8_t> bytes)
 {
 #ifdef RIVE_WEBGL2_REPLAY_WORKER
-    return make_rcp<WebGL2RenderImage>(bytes,
-                                       s_replayWorkerEnabled.load(std::memory_order_relaxed));
-#else
+    // Only the worker draws for a session no page renderer holds.
+    if (m_renderer == nullptr && s_replayWorkerEnabled.load(std::memory_order_relaxed))
+    {
+        auto image = make_rcp<WebGL2RenderImage>(bytes, true);
+        if (!m_everBound)
+        {
+            image->holdSize();
+            m_unsettled.push_back(image);
+        }
+        return image;
+    }
+#endif
     return WebGL2Factory::Instance()->decodeImage(bytes);
+}
+
+void WebGL2DeferredSession::settleImages(bool onPage)
+{
+#ifdef RIVE_WEBGL2_REPLAY_WORKER
+    for (const rcp<RenderImage>& image : m_unsettled)
+    {
+        static_cast<WebGL2RenderImage*>(image.get())->drawnOnPage(onPage);
+    }
+    m_unsettled.clear();
 #endif
 }
 
@@ -2433,7 +2527,7 @@ WebGL2RenderImageWrapper* decodeWebGL2Image(emscripten::val byteArray, emscripte
         s_replayWorkerEnabled.load(std::memory_order_relaxed))
     {
         auto shared = make_rcp<WebGL2RenderImage>(vector, true);
-        shared->decodePageCopy();
+        shared->drawnAnywhere();
         rcpImage = std::move(shared);
     }
     else
