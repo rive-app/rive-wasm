@@ -265,9 +265,10 @@ do
     end
 
     if _OPTIONS['with_rive_scriptnet'] then
-        -- The page side of src/script_fetch.cpp.
+        -- The page side of src/script_fetch.cpp and src/script_socket.cpp.
         linkoptions({
             '--pre-js ' .. path.getabsolute('./js/script_fetch.js'),
+            '--pre-js ' .. path.getabsolute('./js/script_socket.js'),
         })
     end
 

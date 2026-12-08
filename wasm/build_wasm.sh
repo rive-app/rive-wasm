@@ -91,7 +91,7 @@ while getopts "clswtmnr:" flag; do
         PREMAKE_FLAGS+="--wasm_threads --with_rive_process_isolation "
         ;;
     n)
-        # Script fetch(); the host still enables it at runtime
+        # Script fetch() and Cloud sockets; the host still enables them at runtime
         OPTIONS=$((OPTIONS + 1))
         PREMAKE_FLAGS+="--with_rive_scriptnet "
         ;;
@@ -150,7 +150,7 @@ for BUNDLE in "${BUNDLES[@]}"; do
     BUNDLE_PATHS+=("$RUNTIME_DIR/src/wasm/web/$BUNDLE")
 done
 if [[ "$PREMAKE_FLAGS" == *with_rive_scriptnet* ]]; then
-    BUNDLE_PATHS+=(js/script_fetch.js)
+    BUNDLE_PATHS+=(js/script_fetch.js js/script_socket.js)
 fi
 if [[ "$PREMAKE_FLAGS" == *with_rive_process_isolation* ]]; then
     BUNDLE_PATHS+=(js/scene_factory_extern.js)

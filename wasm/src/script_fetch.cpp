@@ -15,6 +15,9 @@
 using namespace rive;
 using namespace rive::scriptnet;
 
+// src/script_socket.cpp
+void setPageSocketsEnabled(bool enabled);
+
 namespace
 {
 // clang-format off
@@ -358,6 +361,7 @@ EXPORT void riveScriptFetchSetGeneral(bool enabled) { setGeneralFetchEnabled(ena
 // Requests already started finish on the transport that started them.
 EXPORT void riveScriptFetchSetEnabled(bool enabled)
 {
+    setPageSocketsEnabled(enabled);
     if (!enabled)
     {
         setProvider(nullptr);

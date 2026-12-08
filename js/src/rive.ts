@@ -1708,7 +1708,8 @@ export interface RiveParameters {
    * Stop the render loop once every playing state machine has nothing left to
    * animate, and restart it when something changes: pointer, keyboard, focus
    * or gamepad input, state machine inputs, view model values, text runs,
-   * assets, layout or size. While stopped, `isSettled` is true and nothing is
+   * assets, layout or size. It keeps running while a script is in a
+   * multiplayer room. While stopped, `isSettled` is true and nothing is
    * advanced or drawn. Changes the runtime can't see (for example writing
    * `canvas.width` directly) need a `drawFrame()` call. Linear animations
    * without a state machine never settle. Defaults to false, but will be enabled
