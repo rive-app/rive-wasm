@@ -42,6 +42,7 @@ class RiveError extends Error {
 }
 
 export { RiveFontClassUtil as RiveFont };
+export type { FallbackFontFetchOptions } from "./utils";
 export { SemanticMode };
 export type { RiveSemanticsOptions };
 

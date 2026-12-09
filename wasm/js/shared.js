@@ -100,6 +100,8 @@ Module["onRuntimeInitialized"] = function () {
   if (typeof setFallbackFontCb === "function") {
     Module["setFallbackFontCallback"] = function (callback) {
       setFallbackFontCb(callback);
+      // Text reshapes for the callback's fonts on its next advance.
+      notifyAssetChange();
     };
   } else {
     Module["setFallbackFontCallback"] = function (callback) {

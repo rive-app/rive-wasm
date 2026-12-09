@@ -72,8 +72,9 @@ export interface RiveCanvas {
   decodeImage: DecodeImage;
   decodeFont: DecodeFont;
   // Returns a pointer value to the FontWrapper. [languages] are BCP 47 tags,
-  // the text's own language first, then the system languages.
-  setFallbackFontCallback: (callback: (missingGlyph: number, fallbackFontIndex: number, weight: number, languages: string[]) => number | null) => void;
+  // the text's own language first, then the system languages. [cluster] is
+  // every codepoint drawn together with the missing one.
+  setFallbackFontCallback: (callback: (missingGlyph: number, fallbackFontIndex: number, weight: number, languages: string[], cluster: number[]) => number | null) => void;
   // The preferred languages text without a language of its own shapes and
   // falls back with, most preferred first.
   setSystemLanguages: (languages: string[]) => void;

@@ -42,7 +42,6 @@
 #include "rive/renderer.hpp"
 #include "rive/shapes/cubic_vertex.hpp"
 #include "rive/shapes/path.hpp"
-#include "rive/text/font_hb.hpp"
 #include "rive/text/text_language.hpp"
 #include "rive/text/utf.hpp"
 #include "rive/text/text_style.hpp"
@@ -541,9 +540,8 @@ static rive::rcp<rive::Font> fallbackProc(const rive::Font::FallbackRequest& req
         return nullptr;
     }
 
-    // Extract weight from the requesting font
-    const HBFont* hbFont = static_cast<const HBFont*>(request.font);
-    float weight = hbFont->getWeight();
+    // The text's weight, not that of the last fallback tried.
+    float weight = request.startingWeight;
 
     // The text's language first, then the system's, so the callback can pick
     // a Japanese or a Chinese font for the same Han codepoint.
@@ -553,10 +551,18 @@ static rive::rcp<rive::Font> fallbackProc(const rive::Font::FallbackRequest& req
         languages.call<void>("push", language);
     }
 
+    // An emoji sequence wants an emoji font even where a text font has
+    // the missing codepoint.
+    emscripten::val cluster = emscripten::val::array();
+    for (rive::Unichar codepoint : request.cluster)
+    {
+        cluster.call<void>("push", codepoint);
+    }
+
     // Synchronously call JS:
-    // (missing, fallbackIndex, weight, languages) -> FontWrapper* | null
+    // (missing, fallbackIndex, weight, languages, cluster) -> FontWrapper* | null
     emscripten::val result =
-        jsFallbackFontCbRef(request.missing, request.fallbackIndex, weight, languages);
+        jsFallbackFontCbRef(request.missing, request.fallbackIndex, weight, languages, cluster);
     if (result.isNull() || result.isUndefined())
     {
         return nullptr;
@@ -849,7 +855,8 @@ EMSCRIPTEN_BINDINGS(RiveWASM)
     class_<FontWrapper>("FontWrapper")
         .function("unref", &FontWrapper::unref)
         .function("ptr", optional_override([](FontWrapper& self) -> intptr_t {
-                      return reinterpret_cast<intptr_t>(&self);
+                      // Zero for bytes that were no font.
+                      return self.font() ? reinterpret_cast<intptr_t>(&self) : 0;
                   }));
     class_<AudioWrapper>("AudioWrapper").function("unref", &AudioWrapper::unref);
     class_<rive::Artboard>("ArtboardBase");

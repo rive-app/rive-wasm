@@ -1,6 +1,7 @@
 import * as rc from "../rive_advanced.mjs";
 import { RuntimeLoader } from "../runtimeLoader";
 import type { FontWrapper } from "./finalizationRegistry";
+import { FallbackFontFetch, FallbackFontFetchOptions } from "./fallbackFontFetch";
 
 // Callback type for the fallback fonts callback. `languages` holds BCP 47
 // tags, most preferred first: the text's own language (its `language`, or
@@ -9,11 +10,12 @@ import type { FontWrapper } from "./finalizationRegistry";
 // same Han codepoint.
 export type FallbackFontsCallback = (missingGlyph: number, weight: number, languages: string[]) => FontWrapper | FontWrapper[] | null | undefined;
 
-type CallbackToPointerValue = (missingGlyph: number, fallbackFontIndex: number, weight: number, languages: string[]) => number | null;
+type CallbackToPointerValue = (missingGlyph: number, fallbackFontIndex: number, weight: number, languages: string[], cluster: number[]) => number | null;
 
 // Class to manage fallback fonts for Rive.
 export class RiveFont {
   private static _fallbackFontCallback: FallbackFontsCallback | null = null;
+  private static _fallbackFontFetch: FallbackFontFetch | null = null;
 
   // Class is never instantiated
   private constructor() {}
@@ -26,6 +28,37 @@ export class RiveFont {
    */
   public static setFallbackFontCallback(fontCallback: FallbackFontsCallback | null): void {
     RiveFont._fallbackFontCallback = fontCallback ?? null;
+    RiveFont._wireFallbackProc();
+  }
+
+  /**
+   * @experimental Fetch a font for text that no font in the file, and no font
+   * from the fallback font callback, can draw, as iOS and Android do with the
+   * system's fonts. Pass `true` for the defaults, `false` or `null` to stop.
+   *
+   * The fonts are Noto's, picked by the missing character and, for Chinese,
+   * Japanese and Korean, by the text's language or else the system languages
+   * (see {@link RiveFont.setSystemLanguages}). Only the slice of a font
+   * holding that character is fetched, at the weight nearest the text's.
+   * Until it arrives the text draws without those characters; a font stays
+   * loaded once fetched.
+   *
+   * Requests go to jsDelivr unless `url` names another host, so they need a
+   * network and a content security policy that allows `connect-src` there.
+   *
+   * Off by default.
+   */
+  public static setFallbackFontFetch(
+    options: FallbackFontFetchOptions | boolean | null,
+  ): void {
+    // Setting the callback again has every text reshape with the fonts that
+    // arrived.
+    RiveFont._fallbackFontFetch = options
+      ? new FallbackFontFetch(
+          options === true ? {} : options,
+          RiveFont._wireFallbackProc,
+        )
+      : null;
     RiveFont._wireFallbackProc();
   }
 
@@ -47,8 +80,8 @@ export class RiveFont {
   ): number | null {
     if (fontWrapper == null) return null;
     const embindFont = fontWrapper.nativeFont as rc.Font;
-    const ptr = embindFont?.ptr?.();
-    return ptr ?? null;
+    // Zero is a font that did not decode, which is no font to fall back to.
+    return embindFont?.ptr?.() || null;
   }
 
   private static _getFallbackPtr(
@@ -59,42 +92,52 @@ export class RiveFont {
     return RiveFont._fontToPtr(fonts![index]);
   }
 
-  // Create the callback Rive expects to use for fallback fonts (regardless if set via a user-supplied static list, or callback)
-  // 1. Ensure WASM is ready
-  // 2. Bias for checking user callback over static list of fonts and pass it down to Rive to store as reference
-  //    - When calling the user callback, check if we have any fonts left to check, and if not, return null to indicate there are no more fallbacks to try.
-  //    - If the user callback returns an array of fonts, pass the pointer value to Rive of the font to try
-  // 3. If no callback is provided, or the callback returns null, try the static list of fonts if they set any
-  // 4. If no fallback method is set, return null.
+  // What the user's callback gives for this request, if anything.
+  private static _callbackFontPtr(
+    missingGlyph: number,
+    fallbackFontIndex: number,
+    weight: number,
+    languages: string[],
+  ): number | null {
+    const fontsReturned = RiveFont._fallbackFontCallback?.(
+      missingGlyph,
+      weight,
+      languages,
+    );
+    if (Array.isArray(fontsReturned)) {
+      return RiveFont._getFallbackPtr(fontsReturned, fallbackFontIndex);
+    }
+    // A single font is given to Rive the first time only; asked again, there
+    // are no more fallbacks of the user's to try.
+    return fallbackFontIndex === 0 ? RiveFont._fontToPtr(fontsReturned) : null;
+  }
+
+  // Gives Rive its fallback font callback once WASM is ready: the user's
+  // callback first, then a fetched font for what it has nothing for.
   private static _wireFallbackProc(): void {
     RuntimeLoader.getInstance((rive: rc.RiveCanvas) => {
-      const { _fallbackFontCallback: cb } = RiveFont;
-      if (cb) {
-        rive.setFallbackFontCallback(
-          ((
-            missingGlyph: number,
-            fallbackFontIndex: number,
-            weight: number,
-            languages: string[]
-          ) => {
-            const fontsReturned = cb(missingGlyph, weight, languages ?? []);
-            if (fontsReturned) {
-              if (Array.isArray(fontsReturned)) {
-                return RiveFont._getFallbackPtr(
-                  fontsReturned,
-                  fallbackFontIndex
-                );
-              }
-              // If the user callback only returns a single font, provide it to Rive the first time, otherwise if Rive
-              // calls back a second time, return null to indicate there are no more fallbacks to try.
-              return fallbackFontIndex === 0 ? RiveFont._fontToPtr(fontsReturned) : null;
-            }
-            return null;
-          }) as CallbackToPointerValue
-        );
-      } else {
+      const fetched = RiveFont._fallbackFontFetch;
+      if (!RiveFont._fallbackFontCallback && !fetched) {
         rive.setFallbackFontCallback(null);
+        return;
       }
+      rive.setFallbackFontCallback(((
+        missingGlyph,
+        fallbackFontIndex,
+        weight,
+        languages,
+        cluster,
+      ) =>
+        RiveFont._callbackFontPtr(
+          missingGlyph,
+          fallbackFontIndex,
+          weight,
+          languages ?? [],
+        ) ??
+        fetched
+          ?.font(missingGlyph, weight, languages ?? [], cluster ?? [])
+          ?.ptr() ??
+        null) as CallbackToPointerValue);
     });
   }
 }

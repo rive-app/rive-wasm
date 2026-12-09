@@ -67,3 +67,4 @@ node_modules
 /wasm/examples/**/docs
 /wasm/examples/**/dist
 /wasm/examples/**/package-lock.json
+/js/fallback_fonts/out
