@@ -5,7 +5,52 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/)
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [2.58.0](https://github.com/rive-app/rive-wasm/compare/2.57.1...2.58.0)
+## [2.59.0](https://github.com/rive-app/rive-wasm/compare/2.58.0...2.59.0)
+
+### Merged
+
+- feat(js): fetch fallback fonts on demand for text no font in the file can draw [`#16529`](https://github.com/rive-app/rive-wasm/pull/16529)
+- fix(editor): write a layout's style right after its layout in both runtime exporters [`#16561`](https://github.com/rive-app/rive-wasm/pull/16561)
+- fix(vulkan): Skip unused rasterOrdering warmup pipelines [`#16366`](https://github.com/rive-app/rive-wasm/pull/16366)
+- fix(apple): draw system emoji through Core Text [`#15909`](https://github.com/rive-app/rive-wasm/pull/15909)
+- fix(js): add image.decoded to report when decodeImage's image is decoded, or not an image [`#16497`](https://github.com/rive-app/rive-wasm/pull/16497)
+- feat: a live C++ copy of the open file, checked against the Dart exporter [`#16477`](https://github.com/rive-app/rive-wasm/pull/16477)
+- feat(cli): watch and edit values, open animascript locals, and edit scenes off the ui thread [`#16516`](https://github.com/rive-app/rive-wasm/pull/16516)
+- feat(apple): add language-aware Swift font fallback [`#15626`](https://github.com/rive-app/rive-wasm/pull/15626)
+- fix(renderer): set gl's shader compiler thread count once per context [`#16498`](https://github.com/rive-app/rive-wasm/pull/16498)
+- feat(cloud): the rooms client, in AnimaScript [`#16510`](https://github.com/rive-app/rive-wasm/pull/16510)
+- fix(vulkan): black frames with msaa on adreno 710 and 722 [`#16496`](https://github.com/rive-app/rive-wasm/pull/16496)
+- test(ore): keep the baked shader headers clear of both the bake and format checks [`#16491`](https://github.com/rive-app/rive-wasm/pull/16491)
+- test(ore): leave the vulkan resolve into a layer unread on android for now [`#16493`](https://github.com/rive-app/rive-wasm/pull/16493)
+- fix(renderer): blend opaque paints faded by modulated opacity [`#15896`](https://github.com/rive-app/rive-wasm/pull/15896)
+- test(ore): keep the renderer's own programs out of the gl link hook [`#16492`](https://github.com/rive-app/rive-wasm/pull/16492)
+- feat(cli): draw with vulkan on linux [`#16480`](https://github.com/rive-app/rive-wasm/pull/16480)
+- fix(ore): attach the mip, layer or face a view picks on gl [`#16486`](https://github.com/rive-app/rive-wasm/pull/16486)
+- fix(runtime): a script's sound with no owner stops when its file's scripts go [`#16476`](https://github.com/rive-app/rive-wasm/pull/16476)
+- fix(ore): take compressed texture uploads in rows of blocks [`#16487`](https://github.com/rive-app/rive-wasm/pull/16487)
+- ci(runtime_wasm): release JS from a branch so downstream sync can't strand an npm publish [`#16263`](https://github.com/rive-app/rive-wasm/pull/16263)
+- chore(renderer): Rename Draw::paintMatrix -&gt; viewMatrix [`#16482`](https://github.com/rive-app/rive-wasm/pull/16482)
+- Editor plugins in AnimaScript, and authored data in scripts [`#15726`](https://github.com/rive-app/rive-wasm/pull/15726)
+
+### Commits
+
+- chore(downstream): advance submodule/refs [`c519608`](https://github.com/rive-app/rive-wasm/commit/c5196083eda93ef9dcce2d9a67c914180801e829)
+- chore(downstream): advance submodule/refs [`280b694`](https://github.com/rive-app/rive-wasm/commit/280b6947d330b72a6da7592073acc32f188998d6)
+- chore(downstream): advance submodule/refs [`ab5903f`](https://github.com/rive-app/rive-wasm/commit/ab5903fc9e946e06985e024e3a5deaa5101a9f2c)
+- chore(downstream): advance submodule/refs [`3ff7246`](https://github.com/rive-app/rive-wasm/commit/3ff7246642b777cbdef50821b4bb870120b2c667)
+- chore(downstream): advance submodule/refs [`5399112`](https://github.com/rive-app/rive-wasm/commit/5399112cc7cf63b10f4f8d1b635e6b7cd4fbf4e2)
+- chore(downstream): advance submodule/refs [`27156da`](https://github.com/rive-app/rive-wasm/commit/27156da8ecb355e0e1228dee3f063999f3cb3e10)
+- chore(downstream): advance submodule/refs [`3daf5e1`](https://github.com/rive-app/rive-wasm/commit/3daf5e1fe9d5b96dd02792b19f1112503eb35317)
+- chore(downstream): advance submodule/refs [`482950b`](https://github.com/rive-app/rive-wasm/commit/482950b41cc78dcb6a2d75f97dbaa7d9ddfc5418)
+- chore(downstream): advance submodule/refs [`bd39142`](https://github.com/rive-app/rive-wasm/commit/bd391425509328af97d4390404ab38f41d637207)
+- chore(downstream): advance submodule/refs [`edbdc1d`](https://github.com/rive-app/rive-wasm/commit/edbdc1df02c39194dac62603449a13f30a4fd657)
+- chore(downstream): advance submodule/refs [`0ee405b`](https://github.com/rive-app/rive-wasm/commit/0ee405b3c0e2345dc526c2a692243bdafeb804f2)
+- chore(downstream): advance submodule/refs [`3c10290`](https://github.com/rive-app/rive-wasm/commit/3c102902fdfc8df23d5cdf5e9d41a9bc45ec68e5)
+- chore(downstream): advance submodule/refs [`00fb4b3`](https://github.com/rive-app/rive-wasm/commit/00fb4b3e4be251a12a41dae653ec158d8e7c0000)
+- chore(downstream): advance submodule/refs [`6296286`](https://github.com/rive-app/rive-wasm/commit/6296286de5cc2706c37bea00c792e0664f12b120)
+- chore(downstream): advance submodule/refs [`dd855f6`](https://github.com/rive-app/rive-wasm/commit/dd855f6d42d332d51b6649bb57ad67f619fdbbea)
+
+## [2.58.0](https://github.com/rive-app/rive-wasm/compare/2.57.1...2.58.0) - 2026-12-07
 
 ### Merged
 
@@ -73,6 +118,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Commits
 
+- chore: tag 2.58.0 [`4f44b9a`](https://github.com/rive-app/rive-wasm/commit/4f44b9aa679e764b3d3609035189cd1f69c45cca)
 - chore(downstream): advance submodule/refs [`d948802`](https://github.com/rive-app/rive-wasm/commit/d948802780f0062bfedc756992b6d1e05165420a)
 - chore(downstream): advance submodule/refs [`94197e3`](https://github.com/rive-app/rive-wasm/commit/94197e30e76c4ae91b13b200c122aa7681ff519f)
 - chore(downstream): advance submodule/refs [`a575053`](https://github.com/rive-app/rive-wasm/commit/a575053874b8c31ca9da1bb70e30db8b769054ba)
