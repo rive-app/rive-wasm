@@ -487,8 +487,19 @@ Module["onRuntimeInitialized"] = function () {
 
   // Pass the session of the deferred file this image is bound into; an image
   // decoded against any other factory is dropped when that file draws.
-  Module["decodeImage"] = function (bytes, onComplete, session = null) {
+  // Completes at once with the image, which draws once the browser has
+  // decoded it. onDecoded, if given, later hears whether the bytes were an
+  // image.
+  Module["decodeImage"] = function (
+    bytes,
+    onComplete,
+    session = null,
+    onDecoded = null
+  ) {
     let image = Module["decodeWebGL2Image"](bytes, session ?? null);
+    if (onDecoded) {
+      watchImageDecode(image["imageID"](), onDecoded);
+    }
     onComplete(image);
   };
 

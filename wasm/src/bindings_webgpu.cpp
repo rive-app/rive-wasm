@@ -249,6 +249,13 @@ EM_JS(void, keep_encoded_image, (uint32_t imageID, uintptr_t bytes, int length),
     blobs.set(imageID, new Blob([copy]));
 });
 
+// Ends decodeImage()'s wait for this image, if it has one: ok once the image
+// has its size, which a shared image only gets once every thread that draws
+// it has its pixels.
+EM_JS(void, finish_image_decode, (uint32_t imageID, bool ok), {
+    Module["finishImageDecode"](imageID, ok);
+});
+
 // Decodes the kept blob into a premultiplied bitmap, which waits in
 // Module["images"] for an upload, and reports its size, or 0x0 when the
 // decode failed. An image forgotten meanwhile hears nothing.
@@ -387,6 +394,8 @@ public:
 
     ~WebGPURenderImage();
 
+    uint32_t imageID() const { return m_imageID; }
+
     // Null until the image has pixels on the renderer's thread. One texture
     // serves every renderer on a thread, since they share its device.
     RenderImage* prep(WebGPURenderer*);
@@ -413,6 +422,11 @@ public:
     // Page only.
     void sizeKnown(int width, int height)
     {
+        // The page's copy gave it its size, so this only finishes the decode.
+        if (m_drawnAnywhere && m_decodedOnPage)
+        {
+            finish_image_decode(m_imageID, true);
+        }
         if (!m_workerSizes)
         {
             return;
@@ -420,7 +434,14 @@ public:
         m_Width = width;
         m_Height = height;
         decodedAsync();
+        if (!m_drawnAnywhere)
+        {
+            finish_image_decode(m_imageID, true);
+        }
     }
+    // Without a session any canvas may draw it, so it is decoded once both
+    // threads have its pixels.
+    void drawnAnywhere() { m_drawnAnywhere = true; }
     // A script takes a size to mean the pixels are there to draw, so a
     // session's image reads none until the thread that draws it has them.
     void holdSize() { m_workerSizes = false; }
@@ -492,8 +513,9 @@ private:
         decodeKept();
     }
 
-    // Page only: decodes the kept blob, once at a time. A shared image holds
-    // a reference until the decode finishes, so it never outlives the image.
+    // Page only: decodes the kept blob, once at a time. The image holds a
+    // reference until the decode finishes, so it never outlives the image and
+    // decodeImage()'s onDecoded always hears the result.
     void decodeKept()
     {
         if (!m_keptEncoded || m_pageDecoding || m_decodeFailed)
@@ -501,12 +523,7 @@ private:
             return;
         }
         m_pageDecoding = true;
-#ifdef RIVE_WEBGPU_REPLAY_WORKER
-        if (m_shared)
-        {
-            ref();
-        }
-#endif
+        ref();
         decode_bitmap(reinterpret_cast<uintptr_t>(this), m_imageID);
     }
 
@@ -531,6 +548,9 @@ private:
     // Page only: the encoded bytes the page's copy decodes from.
     std::vector<uint8_t> m_encoded;
     std::atomic<bool> m_arrivedOnWorker{false};
+    bool m_drawnAnywhere = false;
+    // The page's bitmap goes once uploaded, so this remembers it decoded.
+    bool m_decodedOnPage = false;
     // Written by the worker before it says it arrived.
     int m_workerWidth = 0;
     int m_workerHeight = 0;
@@ -605,18 +625,21 @@ void WebGPURenderImage::decodedOnPage(int width, int height)
             prepOnThisThread(renderer);
         }
         decodedAsync();
+#ifdef RIVE_WEBGPU_REPLAY_WORKER
+        m_decodedOnPage = true;
+        if (!m_drawnAnywhere || m_arrivedOnWorker.load(std::memory_order_acquire))
+#endif
+        {
+            finish_image_decode(m_imageID, true);
+        }
     }
     else
     {
         m_decodeFailed = true;
+        finish_image_decode(m_imageID, false);
     }
-#ifdef RIVE_WEBGPU_REPLAY_WORKER
-    if (m_shared)
-    {
-        // Taken in decodeKept.
-        unref();
-    }
-#endif
+    // Taken in decodeKept.
+    unref();
 }
 
 // A decode finishes after the file loaded; instances that stopped drawing
@@ -626,8 +649,8 @@ static void notifyAssetChange()
     EM_ASM({ Module["onAssetChange"] && Module["onAssetChange"](); });
 }
 
-// Called back by decode_bitmap. An image released before then is never
-// called, so this one is still alive.
+// Called back by decode_bitmap. The decode holds a reference, so the image is
+// still alive.
 EXPORT void riveWebGPUImageDecoded(WebGPURenderImage* image, int width, int height)
 {
     image->decodedOnPage(width, height);
@@ -644,7 +667,10 @@ EXPORT void riveReplayWorkerImageArrived(WebGPURenderImage* image, int width, in
     {
         // The worker could not decode it, so only the reference taken when
         // the image was made is left to drop.
-        ReplayWorker::Instance().postToMain([image] { image->unref(); });
+        ReplayWorker::Instance().postToMain([image] {
+            finish_image_decode(image->imageID(), false);
+            image->unref();
+        });
         return;
     }
     image->arrivedOnWorker(width, height);
@@ -2349,6 +2375,12 @@ class WebGPURenderImageWrapper : public wrapper<RenderImage>
 public:
     EMSCRIPTEN_WRAPPER(WebGPURenderImageWrapper);
     void unref() { RenderImage::unref(); }
+    // Every image decodeWebGPUImage() makes is a WebGPURenderImage.
+    uint32_t imageID() const
+    {
+        return static_cast<const WebGPURenderImage*>(static_cast<const RenderImage*>(this))
+            ->imageID();
+    }
 };
 
 WebGPURenderImageWrapper* decodeWebGPUImage(emscripten::val byteArray, emscripten::val session)
@@ -2364,6 +2396,7 @@ WebGPURenderImageWrapper* decodeWebGPUImage(emscripten::val byteArray, emscripte
         s_replayWorkerEnabled.load(std::memory_order_relaxed))
     {
         auto shared = make_rcp<WebGPURenderImage>(bytes, true);
+        shared->drawnAnywhere();
         shared->decodePageCopy();
         image = std::move(shared);
     }
@@ -2411,6 +2444,7 @@ EMSCRIPTEN_BINDINGS(RiveWASM_WebGPU)
         .function("restoreClipRect", &WebGPURenderer::restoreClipRect);
     class_<RenderImage>("RenderImage")
         .function("unref", &WebGPURenderImageWrapper::unref)
+        .function("imageID", &WebGPURenderImageWrapper::imageID)
         .allow_subclass<WebGPURenderImageWrapper>("RenderImageWrapper");
 
 #if defined(RIVE_CANVAS) && defined(RIVE_ORE)

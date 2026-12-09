@@ -345,8 +345,19 @@ Module["onRuntimeInitialized"] = function () {
     cppClear.call(this);
   };
 
-  Module["decodeImage"] = function (bytes, onComplete, session = null) {
+  // Completes at once with the image, which draws once the browser has
+  // decoded it. onDecoded, if given, later hears whether the bytes were an
+  // image.
+  Module["decodeImage"] = function (
+    bytes,
+    onComplete,
+    session = null,
+    onDecoded = null
+  ) {
     let image = Module["decodeWebGPUImage"](bytes, session ?? null);
+    if (onDecoded) {
+      watchImageDecode(image["imageID"](), onDecoded);
+    }
     onComplete(image);
   };
 

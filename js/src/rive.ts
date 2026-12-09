@@ -6849,6 +6849,11 @@ export const decodeAudio = async (
 /**
  * Decodes bytes into an image.
  *
+ * Resolves with the image straight away, so it can be handed to an asset at
+ * once; it draws once the browser has decoded it. Await `image.decoded` to
+ * know when that happens: it resolves once the image is decoded, and rejects with
+ * an `Error` when the bytes are not an image the browser can decode.
+ *
  * Be sure to call `.unref()` on the image once it is no longer needed. This
  * allows the engine to clean it up when it is not used by any more animations.
  */
@@ -6858,13 +6863,27 @@ export const decodeImage = async (
   // Immediate-typed on purpose, even for deferred files: the recorder routes
   // images it didn't make through the session's ForeignImageRegistry at draw,
   // so callers never need to know which mode their file imported in.
-  const decodedPromise = new Promise<rc.Image>((resolve) =>
+  // Only the length, so a decoded image doesn't keep its bytes alive.
+  const byteLength = bytes.length;
+  let finish: (ok: boolean) => void = () => {};
+  const decoded = new Promise<void>((resolve, reject) => {
+    finish = (ok) =>
+      ok
+        ? resolve()
+        : reject(
+            new Error(
+              `[Rive] decodeImage could not decode the image (${byteLength} bytes)`,
+            ),
+          );
+  });
+  // Awaiting `decoded` is optional, so a rejection nobody awaits stays quiet.
+  decoded.catch(() => {});
+  const image = await new Promise<rc.Image>((resolve) =>
     RuntimeLoader.getInstance((rive: rc.RiveCanvas): void => {
-      rive.decodeImage(bytes, resolve, null);
+      rive.decodeImage(bytes, resolve, null, finish);
     }),
   );
-  const image: rc.Image = await decodedPromise;
-  const imageWrapper = new ImageWrapper(image);
+  const imageWrapper = new ImageWrapper(image, decoded);
   finalizationRegistry.register(imageWrapper, image);
   return imageWrapper;
 };

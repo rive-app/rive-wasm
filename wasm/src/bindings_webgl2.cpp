@@ -242,6 +242,13 @@ private:
     bool m_ok = false;
 };
 
+// Ends decodeImage()'s wait for this image, if it has one: ok once the image
+// has its size, which a shared image only gets once every thread that draws
+// it has its pixels.
+EM_JS(void, finish_image_decode, (uint32_t imageID, bool ok), {
+    Module["finishImageDecode"](imageID, ok);
+});
+
 EM_JS(
     void,
     decode_image,
@@ -405,6 +412,7 @@ public:
         m_Height = height;
         m_readyToUpload = true;
         decodedAsync();
+        finish_image_decode(m_imageID, true);
     }
 
 #ifdef RIVE_WEBGL2_REPLAY_WORKER
@@ -435,6 +443,7 @@ public:
         {
             m_Width = width;
             m_Height = height;
+            finish_image_decode(m_imageID, true);
         }
         decodedAsync();
     }
@@ -533,8 +542,13 @@ EXPORT void setWebImage(WebGL2RenderImage* renderImage, int width, int height)
     EM_ASM({ Module["onAssetChange"] && Module["onAssetChange"](); });
 }
 
-// The page could not decode it, so the reference its decode took goes.
-EXPORT void riveWebImageUndecodable(WebGL2RenderImage* renderImage) { renderImage->unref(); }
+// The browser could not decode it, so only the reference its decode took
+// is left to drop. The image stays 0x0 and never draws.
+EXPORT void riveWebImageUndecodable(WebGL2RenderImage* renderImage)
+{
+    finish_image_decode(renderImage->imageID(), false);
+    renderImage->unref();
+}
 
 #ifdef RIVE_WEBGL2_REPLAY_WORKER
 EXPORT void riveReplayWorkerImageArrived(WebGL2RenderImage* renderImage, int width, int height)
@@ -543,7 +557,10 @@ EXPORT void riveReplayWorkerImageArrived(WebGL2RenderImage* renderImage, int wid
     {
         // The worker could not decode it, so only the reference taken when
         // the image was made is left to drop.
-        ReplayWorker::Instance().postToMain([renderImage] { renderImage->unref(); });
+        ReplayWorker::Instance().postToMain([renderImage] {
+            finish_image_decode(renderImage->imageID(), false);
+            renderImage->unref();
+        });
         return;
     }
     renderImage->arrivedOnWorker(width, height);
@@ -2507,6 +2524,12 @@ class WebGL2RenderImageWrapper : public wrapper<RenderImage>
 public:
     EMSCRIPTEN_WRAPPER(WebGL2RenderImageWrapper);
     void unref() { RenderImage::unref(); }
+    // Every image decodeWebGL2Image() makes is a WebGL2RenderImage.
+    uint32_t imageID() const
+    {
+        return static_cast<const WebGL2RenderImage*>(static_cast<const RenderImage*>(this))
+            ->imageID();
+    }
 };
 
 // Optional trailing session: an image bound into a deferred file has to be
@@ -2581,6 +2604,7 @@ EMSCRIPTEN_BINDINGS(RiveWASM_WebGL2)
         .function("restoreClipRect", &WebGL2Renderer::restoreClipRect);
     class_<RenderImage>("RenderImage")
         .function("unref", &WebGL2RenderImageWrapper::unref)
+        .function("imageID", &WebGL2RenderImageWrapper::imageID)
         .allow_subclass<WebGL2RenderImageWrapper>("RenderImageWrapper");
 
 #if defined(RIVE_CANVAS) && defined(RIVE_ORE)

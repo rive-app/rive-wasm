@@ -1,0 +1,18 @@
+<Rive version="1" kind="fragment">
+    <Artboard clip="true" width="200" height="200" name="Main" id="0:2">
+        <Fill name="Background" id="0:3">
+            <SolidColor colorValue="FF000000" name="Color" id="0:4"/>
+        </Fill>
+        <Image x="50" y="100" originX="0.5" originY="0.5" assetId="0:60" name="embedded" id="0:10"/>
+        <Image x="150" y="100" originX="0.5" originY="0.5" assetId="0:61" name="referenced" id="0:11"/>
+        <StateMachine name="State Machine 1" id="0:20">
+            <StateMachineLayer name="Layer 1" id="0:21">
+                <AnyState/>
+                <ExitState/>
+                <EntryState/>
+            </StateMachineLayer>
+        </StateMachine>
+    </Artboard>
+    <ImageAsset file="green.png" name="green.png" id="0:60"/>
+    <ImageAsset file="placeholder.png" exportTypeValue="referenced" name="referenced.png" id="0:61"/>
+</Rive>

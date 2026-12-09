@@ -36,6 +36,9 @@ import {
   expectMagenta,
   expectPixel,
   SHADED,
+  decodeOutcomes,
+  decodeReleased,
+  loadBrowserImages,
 } from "../fixtures.mjs";
 
 const ORANGE = [230, 77, 26];
@@ -521,6 +524,86 @@ for (const [mode, onWorker] of [
         maxStorageBuffersPerShaderStage: 8,
         maxBufferSize: 268435456,
       });
+    });
+
+    for (const lowLevel of [false, true]) {
+      test(`${lowLevel ? "the runtime's decodeImage() onDecoded" : "image.decoded"} reports the decode, and bytes that are not an image`, async ({
+        page,
+        errors,
+      }) => {
+        const outcome = await allowErrors(page, errors, () =>
+          decodeOutcomes(page, lowLevel),
+        );
+        expect(outcome).toMatchObject({ decodedWhenDone: true, gaveImage: true });
+        expect(outcome.error).toMatch(
+          lowLevel ? /^onDecoded false$/ : /could not decode/,
+        );
+      });
+    }
+
+    // With the worker off, an image decodes on the page alone and holds no
+    // reference of its own until the decode does.
+    for (const releaseIn of ["onComplete", "onDecoded"]) {
+      test(`with the worker off, onDecoded reports the decode of an image released in ${releaseIn}`, async ({
+        page,
+        errors,
+      }) => {
+        await page.evaluate(() => rive.RuntimeLoader.setReplayWorker(false));
+        const outcomes = await allowErrors(page, errors, () =>
+          decodeReleased(page, releaseIn),
+        );
+        expect(outcomes).toEqual([true, false]);
+      });
+    }
+
+    for (const enableGPUCanvas of [false, true]) {
+      test(`an image from rive.decodeImage() draws in a file loaded ${enableGPUCanvas ? "deferred" : "immediate"}`, async ({
+        page,
+      }) => {
+        expect(await loadBrowserImages(page, { enableGPUCanvas })).toBe(
+          enableGPUCanvas,
+        );
+        const canvas = page.locator("canvas").last();
+        await expectPixel(page, canvas, 50, 100, GREEN);
+        await expectPixel(page, canvas, 150, 100, [0, 0, 255]);
+      });
+    }
+
+    test("image.decoded settles with a file already drawing on the page", async ({
+      page,
+    }) => {
+      // The page's renderer uploads and lets go of its bitmap at once, which
+      // must not stop the decode from finishing whichever thread is last.
+      await loadBrowserImages(page);
+      const outcomes = await page.evaluate(async () => {
+        const canvas = new OffscreenCanvas(64, 64);
+        canvas.getContext("2d").fillRect(0, 0, 64, 64);
+        const png = new Uint8Array(await (await canvas.convertToBlob()).arrayBuffer());
+        return Promise.all(
+          Array.from({ length: 8 }, async () => {
+            const image = await rive.decodeImage(png);
+            const outcome = await Promise.race([
+              image.decoded.then(() => "decoded"),
+              new Promise((resolve) => setTimeout(() => resolve("never"), 3000)),
+            ]);
+            image.unref();
+            return outcome;
+          }),
+        );
+      });
+      expect(outcomes).toEqual(Array(8).fill("decoded"));
+    });
+
+    test("a file whose embedded image is not one still loads and draws the rest", async ({
+      page,
+      errors,
+    }) => {
+      await allowErrors(page, errors, () =>
+        loadBrowserImages(page, { corruptEmbedded: true }),
+      );
+      const canvas = page.locator("canvas").last();
+      await expectPixel(page, canvas, 150, 100, [0, 0, 255]);
+      await expectPixel(page, canvas, 50, 100, [0, 0, 0]);
     });
 
     if (onWorker) {

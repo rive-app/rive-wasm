@@ -602,8 +602,13 @@ export interface ImageCallback {
 export interface DecodeImage {
   (
     bytes: Uint8Array,
+    // Called with the image, which may not be decoded yet. Draws once the browser has decoded
     callback: ImageCallback,
     session?: DeferredSession | null,
+    // Called once the browser is done: true when decoded, false when the
+    // bytes are not an image. With a session, true waits until that file has
+    // a canvas.
+    onDecoded?: ((ok: boolean) => void) | null,
   ): void;
 }
 export class FontInternal {

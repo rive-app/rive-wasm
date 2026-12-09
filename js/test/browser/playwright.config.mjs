@@ -40,5 +40,6 @@ export default defineConfig({
       use: { launchOptions: { args: webgpuArgs } },
     },
     { name: "lane", testMatch: /lane\.spec\.mjs$/ },
+    { name: "decode-image", testMatch: /decode_image\.spec\.mjs$/ },
   ],
 });

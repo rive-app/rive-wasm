@@ -12,6 +12,23 @@ function frameEnd(flushRenderers) {
   };
 }
 
+// decodeImage() on the GPU backends completes before the browser has decoded
+// the image. Its onDecoded waits here, by image id, until the bindings finish
+// the decode: ok once the image has its size, or not an image. Images nobody
+// waits on, such as a file's own, make finishing a no-op.
+const imageDecodeWaiters = new Map();
+function watchImageDecode(imageID, done) {
+  imageDecodeWaiters.set(imageID, done);
+}
+Module["finishImageDecode"] = function (imageID, ok) {
+  const done = imageDecodeWaiters.get(imageID);
+  if (done) {
+    imageDecodeWaiters.delete(imageID);
+    // The GPU bindings pass a C++ bool as 0 or 1.
+    done(!!ok);
+  }
+};
+
 const sharedOnRuntimeInitialized = Module["onRuntimeInitialized"];
 Module["onRuntimeInitialized"] = function () {
   // If an initialize function is already configured, execute that first.

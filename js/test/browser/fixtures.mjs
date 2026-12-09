@@ -260,3 +260,144 @@ export const SHADED = [
     ],
   },
 ];
+
+/**
+ * Decodes a 64x32 PNG and then bytes that are not an image, and reports what
+ * the caller saw: whether the image had decoded (the runtime announced it)
+ * once the decode was reported done, whether the bad bytes still gave an
+ * image, and the error they gave. `lowLevel` goes through the runtime's
+ * callback API and its onDecoded instead of rive.decodeImage() and
+ * image.decoded.
+ */
+export const decodeOutcomes = (page, lowLevel = false) =>
+  page.evaluate(async (lowLevel) => {
+    const runtime = await rive.RuntimeLoader.awaitInstance();
+    let announced = 0;
+    runtime.onAssetChange = () => announced++;
+    const canvas = new OffscreenCanvas(64, 32);
+    const context = canvas.getContext("2d");
+    context.fillStyle = "#f80";
+    context.fillRect(0, 0, 64, 32);
+    const png = new Uint8Array(await (await canvas.convertToBlob()).arrayBuffer());
+    const notAnImage = new TextEncoder().encode("<html>404</html>");
+
+    // Resolves to the image once its decode is reported done; rejects then
+    // if the bytes were not an image, with the image on the error.
+    const decode = lowLevel
+      ? (bytes) =>
+          new Promise((resolve, reject) => {
+            let image = null;
+            runtime.decodeImage(bytes, (i) => (image = i), null, (ok) =>
+              ok === true
+                ? resolve(image)
+                : reject(Object.assign(new Error(`onDecoded ${ok}`), { image })),
+            );
+          })
+      : async (bytes) => {
+          const image = await rive.decodeImage(bytes);
+          try {
+            await image.decoded;
+          } catch (e) {
+            throw Object.assign(e, { image });
+          }
+          return image;
+        };
+
+    const image = await decode(png);
+    const decodedWhenDone = announced > 0;
+    image.unref();
+    let error = null;
+    let gaveImage = false;
+    try {
+      (await decode(notAnImage)).unref();
+    } catch (e) {
+      error = e.message;
+      gaveImage = !!e.image;
+      e.image?.unref();
+    }
+    return { decodedWhenDone, error, gaveImage };
+  }, lowLevel);
+
+// What the runtime's decodeImage() tells onDecoded for an image the caller
+// releases in onComplete (before the decode) or in onDecoded, for a picture
+// and then for bytes that are not an image; "never" if it heard nothing.
+export const decodeReleased = (page, releaseIn) =>
+  page.evaluate(async (releaseIn) => {
+    const runtime = await rive.RuntimeLoader.awaitInstance();
+    const canvas = new OffscreenCanvas(8, 8);
+    canvas.getContext("2d").fillRect(0, 0, 8, 8);
+    const png = new Uint8Array(await (await canvas.convertToBlob()).arrayBuffer());
+    const notAnImage = new TextEncoder().encode("<html>404</html>");
+    const decode = (bytes) =>
+      Promise.race([
+        new Promise((resolve) => {
+          let image = null;
+          runtime.decodeImage(
+            bytes,
+            (i) => {
+              image = i;
+              if (releaseIn === "onComplete") i.unref();
+            },
+            null,
+            (ok) => {
+              if (releaseIn === "onDecoded") image.unref();
+              resolve(ok);
+            },
+          );
+        }),
+        new Promise((resolve) => setTimeout(() => resolve("never"), 3000)),
+      ]);
+    const outcomes = [await decode(png), await decode(notAnImage)];
+    await window.frames(3);
+    return outcomes;
+  }, releaseIn);
+
+/**
+ * Loads browser_images.riv, playing its empty state machine: a 200x200
+ * black artboard with an embedded green image centred at (50, 100) and a
+ * referenced image centred at (150, 100), which the asset loader fills with
+ * blue.png through rive.decodeImage().
+ * `corruptEmbedded` breaks the embedded image's PNG signature, so the browser
+ * can't decode it. Resolves once loaded, to whether the file imported
+ * through a deferred session.
+ */
+export const loadBrowserImages = (
+  page,
+  { enableGPUCanvas = false, corruptEmbedded = false } = {},
+) =>
+  page.evaluate(
+    async ({ enableGPUCanvas, corruptEmbedded }) => {
+      const base = "assets/browser_images/";
+      const buffer = new Uint8Array(
+        await (await fetch(base + "browser_images.riv")).arrayBuffer(),
+      );
+      if (corruptEmbedded) {
+        const at = buffer.findIndex(
+          (b, i) => b === 0x89 && buffer[i + 1] === 0x50 && buffer[i + 2] === 0x4e,
+        );
+        buffer.fill(0, at, at + 8);
+      }
+      const blue = new Uint8Array(
+        await (await fetch(base + "blue.png")).arrayBuffer(),
+      );
+      const state = await window.createRive({
+        buffer: buffer.buffer,
+        artboard: "Main",
+        stateMachines: "State Machine 1",
+        autoplay: true,
+        enableGPUCanvas,
+        assetLoader: (asset, bytes) => {
+          if (!asset.isImage || bytes.length > 0) return false;
+          rive.decodeImage(blue).then((image) => {
+            asset.setRenderImage(image);
+            image.unref();
+          });
+          return true;
+        },
+      });
+      (window.instances ??= []).push(state);
+      // Private, but the only way to tell the build honoured enableGPUCanvas.
+      return !!state.r.riveFile?.deferredSession;
+    },
+    { enableGPUCanvas, corruptEmbedded },
+  );

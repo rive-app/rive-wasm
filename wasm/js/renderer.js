@@ -74,12 +74,13 @@ Module["onRuntimeInitialized"] = function () {
   let _nextImageUniqueID = 1;
 
   var CanvasRenderImage = RenderImage.extend("CanvasRenderImage", {
-    "__construct": function ({ onComplete, onDecode } = {}) {
+    "__construct": function ({ onComplete, onDecode, onDecoded } = {}) {
       this["__parent"]["__construct"].call(this);
       this._uniqueID = _nextImageUniqueID;
       _nextImageUniqueID = (_nextImageUniqueID + 1) & 0x7fffffff || 1;
       this.onComplete = onComplete;
       this.onDecode = onDecode;
+      this.onDecoded = onDecoded;
       this._image = null;
       this._newObjectUrl = null;
       // Only one of these is set, depending on which backend is hooked up.
@@ -105,14 +106,19 @@ Module["onRuntimeInitialized"] = function () {
           type: "image/png",
         })
       );
-      // TODO: there is no onerror handler, so an image that fails to load never fires
-      // onComplete, and the promise from Module.load() never settles.
+      // Bytes the browser can't decode still complete, so callers never wait
+      // forever. The image stays 0x0 and draws nothing.
+      image.onerror = function () {
+        cri.onComplete && cri.onComplete(cri);
+        cri.onDecoded && cri.onDecoded(false);
+      };
       image.onload = function () {
         cri._image = image;
         _offscreenBackend.attachImage(cri, image);
         cri["size"](image.width, image.height);
 
         cri.onComplete && cri.onComplete(cri);
+        cri.onDecoded && cri.onDecoded(true);
         // A decode finishes after the file loaded; instances that stopped drawing need to redraw.
         Module["onAssetChange"] && Module["onAssetChange"]();
       };
@@ -1347,8 +1353,17 @@ Module["onRuntimeInitialized"] = function () {
 
   // Canvas2D images decode in JS, so there is no session variant to route to;
   // the argument exists to keep one decode signature across backends.
-  Module["decodeImage"] = function (bytes, onComplete, _session = null) {
-    let renderImage = new CanvasRenderImage({ onComplete });
+  // onDecoded, if given, hears whether the bytes were an image.
+  Module["decodeImage"] = function (
+    bytes,
+    onComplete,
+    _session = null,
+    onDecoded = null
+  ) {
+    let renderImage = new CanvasRenderImage({
+      onComplete,
+      onDecoded: onDecoded ?? undefined,
+    });
     renderImage.decode(bytes);
   };
 

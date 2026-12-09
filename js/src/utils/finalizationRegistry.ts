@@ -53,9 +53,16 @@ class AssetWrapper implements rc.FinalizableTarget {
 class ImageWrapper extends AssetWrapper {
   private _nativeImage: rc.Image;
 
-  constructor(image: rc.Image) {
+  /**
+   * Resolves once the browser has decoded the image, and rejects with an
+   * `Error` when the bytes are not an image it can decode.
+   */
+  public readonly decoded: Promise<void>;
+
+  constructor(image: rc.Image, decoded: Promise<void> = Promise.resolve()) {
     super();
     this._nativeImage = image;
+    this.decoded = decoded;
   }
 
   public get nativeImage(): rc.ImageInternal {
