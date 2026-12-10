@@ -336,3 +336,72 @@ jobs:
           done
           echo "::error::Could not push release commits to $TARGET; $BRANCH is kept for a manual merge"
           exit 1
+
+
+  # Posts "Starting <release> (<version>)" to Slack; notify_result replies in its thread. A Slack problem never holds up the release.
+  notify_start:
+    name: Post the start to Slack
+    runs-on: ubuntu-latest
+    needs: resolve
+    if: ${{ !inputs.dry_run }}
+    permissions:
+      contents: read
+    outputs:
+      ts: ${{ steps.post.outputs.ts }}
+      version: ${{ steps.post.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.resolve.outputs.sha }}
+          sparse-checkout: |
+            .github/scripts
+            js/package.json
+          sparse-checkout-cone-mode: false
+      - name: Post to Slack
+        id: post
+        continue-on-error: true
+        env:
+          SLACK_TOKEN: ${{ secrets.SLACK_RELEASE_BOT_TOKEN }}
+          CHANNEL: ${{ vars.SLACK_RELEASE_CHANNEL }}
+          WHAT: JS release
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          INCREMENT: ${{ inputs.major && 'major' || inputs.minor && 'minor' || 'patch' }}
+        run: |
+          # The version publish_job's "Determine release version" step computes.
+          IFS=. read -r major minor patch <<<"$(jq -r .version js/package.json)"
+          case "$INCREMENT" in
+            major) VERSION="$((major + 1)).0.0" ;;
+            minor) VERSION="${major}.$((minor + 1)).0" ;;
+            *)     VERSION="${major}.${minor}.$((patch + 1))" ;;
+          esac
+          export VERSION
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          bash .github/scripts/slack_release.sh start
+
+  # Replies in notify_start's Slack thread with the result: the release link, the failed
+  # jobs, or a cancellation (.github/scripts/slack_release.sh).
+  notify_result:
+    name: Post the result to Slack
+    runs-on: ubuntu-latest
+    needs: [notify_start, resolve, build_wasm, publish_job, sync-branch]
+    if: ${{ always() && !inputs.dry_run }}
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: .github/scripts
+      - name: Post to Slack
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SLACK_TOKEN: ${{ secrets.SLACK_RELEASE_BOT_TOKEN }}
+          CHANNEL: ${{ vars.SLACK_RELEASE_CHANNEL }}
+          OWNER: ${{ vars.SLACK_RELEASE_OWNER }}
+          WHAT: JS release
+          VERSION: ${{ needs.publish_job.outputs.version || needs.notify_start.outputs.version }}
+          RESULTS: ${{ needs.resolve.result }} ${{ needs.build_wasm.result }} ${{ needs.publish_job.result }} ${{ needs.sync-branch.result }}
+          THREAD_TS: ${{ needs.notify_start.outputs.ts }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          RELEASE_URL: ${{ github.server_url }}/${{ github.repository }}/releases/tag
+        run: bash .github/scripts/slack_release.sh finish
