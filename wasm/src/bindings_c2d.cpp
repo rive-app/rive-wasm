@@ -4,6 +4,7 @@
 
 #include "rive/factory.hpp"
 #include "rive/renderer.hpp"
+#include "rive/math/bezier_utils.hpp"
 #include "rive/math/path_types.hpp"
 #include "rive/renderer/cmd/deferred_replayer.hpp"
 #include "rive/renderer/cmd/deferred_session.hpp"
@@ -222,6 +223,14 @@ public:
                 case rive::PathVerb::line:
                     line(*pts++);
                     break;
+                case rive::PathVerb::quad:
+                {
+                    // Our JS paths take no quadratics.
+                    auto c = rive::math::convertQuadToCubic(pts - 1);
+                    cubic(c[1], c[2], c[3]);
+                    pts += 2;
+                    break;
+                }
                 case rive::PathVerb::cubic:
                     cubic(pts[0], pts[1], pts[2]);
                     pts += 3;
