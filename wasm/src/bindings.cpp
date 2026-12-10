@@ -533,6 +533,26 @@ FontWrapper* decodeFont(emscripten::val byteArray, emscripten::val session)
 // Holds JS callback set by setFallbackFontCb
 static emscripten::val jsFallbackFontCbRef = emscripten::val::null();
 
+// A variable fallback font shapes at its default weight unless it's given
+// the weight of the text it stands in for.
+static rive::rcp<rive::Font> fallbackAtWeight(rive::rcp<rive::Font> font, uint16_t weight)
+{
+    constexpr uint32_t kWeightAxis = ('w' << 24) | ('g' << 16) | ('h' << 8) | 't';
+    if (font == nullptr || font->getWeight() == weight)
+    {
+        return font;
+    }
+    for (uint16_t i = 0; i < font->getAxisCount(); ++i)
+    {
+        if (font->getAxis(i).tag == kWeightAxis)
+        {
+            rive::Font::Coord coord = {kWeightAxis, static_cast<float>(weight)};
+            return font->sharedAtCoords(rive::Span<const rive::Font::Coord>(&coord, 1));
+        }
+    }
+    return font;
+}
+
 static rive::rcp<rive::Font> fallbackProc(const rive::Font::FallbackRequest& request)
 {
     if (jsFallbackFontCbRef.isNull() || jsFallbackFontCbRef.isUndefined())
@@ -575,7 +595,7 @@ static rive::rcp<rive::Font> fallbackProc(const rive::Font::FallbackRequest& req
     }
 
     FontWrapper* wrapper = reinterpret_cast<FontWrapper*>(ptr);
-    return wrapper->font();
+    return fallbackAtWeight(wrapper->font(), request.startingWeight);
 }
 
 // This is exposed to JS to allow client to pass in callback to handle fallback font selection

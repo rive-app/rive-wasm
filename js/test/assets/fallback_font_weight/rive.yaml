@@ -1,0 +1,4 @@
+name: fallback_font_weight
+logs:
+  file: build/rive.log
+  problems: build/problems.log

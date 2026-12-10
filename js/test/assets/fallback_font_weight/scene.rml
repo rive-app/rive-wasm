@@ -1,0 +1,30 @@
+<Rive version="1" kind="fragment">
+  <!-- The same Arabic text three times. fallback's font has none of its
+       glyphs, so they come from the fallback font callback. -->
+  <Artboard name="Main" width="600" height="300" id="0:1">
+    <Text x="20" y="10" sizingValue="autoWidth" name="ref700" id="0:10">
+      <TextStylePaint fontSize="56" fontAssetId="0:90" name="ref700Style" id="0:11">
+        <TextStyleAxis tag="2003265652" axisValue="700" name="Weight"/>
+        <Fill name="Fill"><SolidColor colorValue="FF000000" name="C"/></Fill>
+      </TextStylePaint>
+      <TextValueRun styleId="0:11" text="مرحبا" name="ref700Run"/>
+    </Text>
+    <Text x="20" y="100" sizingValue="autoWidth" name="fallback" id="0:20">
+      <TextStylePaint fontSize="56" fontAssetId="0:91" name="fallbackStyle" id="0:21">
+        <TextStyleAxis tag="2003265652" axisValue="700" name="Weight"/>
+        <Fill name="Fill"><SolidColor colorValue="FF000000" name="C"/></Fill>
+      </TextStylePaint>
+      <TextValueRun styleId="0:21" text="مرحبا" name="fallbackRun"/>
+    </Text>
+    <Text x="20" y="190" sizingValue="autoWidth" name="ref400" id="0:30">
+      <TextStylePaint fontSize="56" fontAssetId="0:90" name="ref400Style" id="0:31">
+        <TextStyleAxis tag="2003265652" axisValue="400" name="Weight"/>
+        <Fill name="Fill"><SolidColor colorValue="FF000000" name="C"/></Fill>
+      </TextStylePaint>
+      <TextValueRun styleId="0:31" text="مرحبا" name="ref400Run"/>
+    </Text>
+  </Artboard>
+
+  <FontAsset file="arabic.ttf" name="arabic" id="0:90"/>
+  <FontAsset file="blank.ttf" name="blank" id="0:91"/>
+</Rive>
