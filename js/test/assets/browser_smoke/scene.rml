@@ -1,0 +1,24 @@
+<Rive version="1" kind="fragment">
+    <Artboard defaultStateMachineId="0:7" clip="true" width="200" height="200" name="Main" id="0:2">
+        <Fill name="Background" id="0:3">
+            <SolidColor colorValue="FF000000" name="Color" id="0:4"/>
+        </Fill>
+        <Shape x="100" y="100" name="hit" id="0:10">
+            <Rectangle width="100" height="100" originX="0.5" originY="0.5" name="Path" id="0:11"/>
+            <Fill name="Fill" id="0:12">
+                <SolidColor colorValue="FFFF0000" name="Color" id="0:13"/>
+            </Fill>
+        </Shape>
+        <Event name="clicked" id="0:20"/>
+        <StateMachine name="SM" id="0:7">
+            <StateMachineLayer name="Layer 1" id="0:8">
+                <AnyState x="200" y="-120" id="0:30"/>
+                <ExitState x="400" y="-120" id="0:31"/>
+                <EntryState id="0:32"/>
+            </StateMachineLayer>
+            <StateMachineListenerSingle targetId="0:10" listenerTypeValue="down" name="Press" id="0:40">
+                <ListenerFireEvent eventId="0:20"/>
+            </StateMachineListenerSingle>
+        </StateMachine>
+    </Artboard>
+</Rive>

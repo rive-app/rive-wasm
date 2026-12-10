@@ -113,7 +113,7 @@ The C++ code is formatted using ClangFormat. The JS code is formatted using Pret
 
 ### Testing
 
-We also have a suite of unit tests against the high-level API. When adding or changing functionality, add a test in the `js/test/rive.test.ts` if necessary.
+We also have a suite of unit tests against the high-level API. When adding or changing functionality, add a test in the `js/test/rive.test.ts` or other similar test file in the same directory if necessary.
 
 To run the test suite:
 
@@ -125,6 +125,14 @@ npm test
 ```
 
 `npm test` runs against the SIMD canvas build. `npm run test:matrix` runs the suite on the lite build and an API check on the canvas fallback and webgl2 builds; it needs a full `./build.sh`.
+
+Playwright browser tests in headless Chromium cover the builds and behaviour jest can't (webgl2, webgl2-threads, webgpu; threads, pixels, real pointer events, image decoding). They need a full `./build.sh` run:
+
+```sh
+cd js/test/browser
+npm ci
+npm test   # or `npx playwright test` to skip the replay script
+```
 
 ## Making changes
 
