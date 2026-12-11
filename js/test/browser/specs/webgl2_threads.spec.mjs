@@ -44,6 +44,42 @@ const expectClickFiresEvent = async (page, canvas) => {
   expect(await page.evaluate(() => window.smoke.events)).toEqual(["clicked"]);
 };
 
+// Plays scripting/fetch.riv on the open harness; returns the .wasm files the page requested.
+const playFetch = async (page) => {
+  const wasm = new Set();
+  page.on("request", (r) => {
+    if (r.url().endsWith(".wasm")) wasm.add(r.url().split("/").pop());
+  });
+  const said = [];
+  page.on("console", (m) => said.push(m.text()));
+  await page.route("https://api.example.com/**", (route) =>
+    route.fulfill({
+      headers: { "Access-Control-Allow-Origin": "*" },
+      body: "hello",
+    }),
+  );
+  await page.evaluate(async () => {
+    rive.RuntimeLoader.setScriptFetch({ allowedHosts: ["api.example.com"] });
+    await window.createRive({ src: "scripting/fetch.riv", autoplay: true });
+  });
+  await expect
+    .poll(() => said.find((line) => line.startsWith("fetch ok")), {
+      timeout: 20_000,
+    })
+    .toBe("fetch ok: 200 OK hello");
+  await expect
+    .poll(
+      () =>
+        said.filter((line) => /^fetch (insecure|other) failed/.test(line))
+          .length,
+    )
+    .toBe(2);
+  expect(said.filter((line) => line.startsWith("[Rive] Script fetch"))).toEqual(
+    [],
+  );
+  return [...wasm];
+};
+
 // Whether an instance's frames are replayed on the shared replay worker.
 const replaysOnWorker = (page) =>
   page.evaluate(() => window.smoke.r.renderer?.replaysOnWorker?.() === true);
@@ -60,6 +96,12 @@ test.describe("isolated page (threads)", () => {
       refusal: rive.RuntimeLoader.threadsRefusal(),
     }));
     expect(state).toEqual({ isolated: true, refusal: null });
+  });
+
+  test("loads only the threaded build, and its scripts fetch", async ({
+    page,
+  }) => {
+    expect(await playFetch(page)).toEqual(["rive_threads.wasm"]);
   });
 
   test("draws the file", async ({ page }) => {
@@ -169,5 +211,30 @@ test.describe("plain page (no COOP/COEP)", () => {
     expect(state).toEqual({ isolated: false, refusal: "notIsolated" });
     await expectPixel(page, canvas, 100, 100, RED);
     await expectPixel(page, canvas, 10, 10, BLACK);
+  });
+
+  test("scripts fetch on the unthreaded build", async ({ page, origin }) => {
+    await openHarness(page, origin, "plain");
+    expect(await playFetch(page)).toEqual(["rive.wasm"]);
+  });
+
+  test("plain @rive-app/webgl2 fetches too", async ({ page, origin }) => {
+    await openHarness(page, origin, "plain", "webgl2");
+    expect(await playFetch(page)).toEqual(["rive.wasm"]);
+  });
+
+  test("scripts can't fetch until the page turns it on", async ({
+    page,
+    origin,
+  }) => {
+    const said = [];
+    page.on("console", (m) => said.push(m.text()));
+    await openHarness(page, origin, "plain");
+    await page.evaluate(() =>
+      window.createRive({ src: "scripting/fetch.riv", autoplay: true }),
+    );
+    await expect
+      .poll(() => said.find((line) => line.startsWith("fetch ok")))
+      .toMatch(/^fetch ok failed: disabled/);
   });
 });

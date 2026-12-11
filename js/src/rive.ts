@@ -1891,9 +1891,8 @@ export interface RiveFileParameters {
    * @experimental The Rive Cloud namespace this file's scripts reach with
    * `rive/cloud`, in place of the page's (see {@link RuntimeLoader.setCloud}),
    * so files on one page can each reach their own. Fixed at import. Only
-   * `@rive-app/webgl2-threads` running its threaded build, and
-   * `@rive-app/webgpu`, have Rive Cloud;
-   * elsewhere this warns and the file's Cloud calls fail.
+   * `@rive-app/webgl2`, `@rive-app/webgl2-threads`, and `@rive-app/webgpu`
+   * have Rive Cloud; elsewhere this warns and the file's Cloud calls fail.
    */
   cloud?: CloudOptions;
   onLoad?: EventCallback;

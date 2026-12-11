@@ -127,8 +127,8 @@ export interface RiveCanvas {
 
   /**
    * @experimental Enables scripts' fetch() for every file, or disables it
-   * with null. Only in builds with script networking (the threaded webgl2
-   * build and the webgpu builds), so always feature-detect it. Use RuntimeLoader.setScriptFetch.
+   * with null. Only in builds with script networking (the webgl2 and webgpu
+   * builds), so always feature-detect it. Use RuntimeLoader.setScriptFetch.
    */
   configureScriptFetch?(options: ScriptFetchConfig | null): void;
 

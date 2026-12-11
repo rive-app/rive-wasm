@@ -628,8 +628,8 @@ export class RuntimeLoader {
   /**
    * @experimental Lets scripts in Rive files call `fetch()`. Pass `true` or
    * options to enable it for every file on the page, `false` to disable it.
-   * Only `@rive-app/webgl2-threads` running its threaded build, and
-   * `@rive-app/webgpu`, have it; elsewhere this warns once and does nothing.
+   * Only `@rive-app/webgl2`, `@rive-app/webgl2-threads`, and
+   * `@rive-app/webgpu` have it; elsewhere this warns once and does nothing.
    *
    * Enabling it lets any script in any file this page loads send what it
    * can read to the hosts it may reach. Limit them with `allowedHosts`.
@@ -696,8 +696,8 @@ export class RuntimeLoader {
       if (options && !RuntimeLoader.warnedNoScriptFetch) {
         RuntimeLoader.warnedNoScriptFetch = true;
         console.warn(
-          "[Rive] Script fetch is only available in @rive-app/webgpu, and in " +
-            "@rive-app/webgl2-threads on a cross origin isolated page. " +
+          "[Rive] Script fetch is only available in @rive-app/webgl2, " +
+            "@rive-app/webgl2-threads, and @rive-app/webgpu. " +
             "Scripts' fetch() stays disabled.",
         );
       }
@@ -717,9 +717,9 @@ export class RuntimeLoader {
    * a Rive Cloud namespace as this browser's player, or turns it off with
    * `null`. Scripts get no other network access from this: that is
    * {@link RuntimeLoader.setScriptFetch}. Only scripts on the page's main
-   * thread can reach Cloud, and only in `@rive-app/webgl2-threads` running
-   * its threaded build, or `@rive-app/webgpu`; elsewhere this warns once and
-   * does nothing.
+   * thread can reach Cloud, and only in `@rive-app/webgl2`,
+   * `@rive-app/webgl2-threads`, or `@rive-app/webgpu`; elsewhere this warns
+   * once and does nothing.
    *
    * The player is a device key made on first use and kept in this origin's
    * IndexedDB, so clearing the site's data makes a new player. The page's
@@ -767,8 +767,8 @@ export class RuntimeLoader {
     if (!RuntimeLoader.warnedNoCloud) {
       RuntimeLoader.warnedNoCloud = true;
       console.warn(
-        "[Rive] Rive Cloud is only available in @rive-app/webgpu, and in " +
-          "@rive-app/webgl2-threads on a cross origin isolated page. " +
+        "[Rive] Rive Cloud is only available in @rive-app/webgl2, " +
+          "@rive-app/webgl2-threads, and @rive-app/webgpu. " +
           "Scripts' rive/cloud calls fail.",
       );
     }

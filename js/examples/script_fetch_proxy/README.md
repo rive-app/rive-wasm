@@ -1,6 +1,7 @@
 # Script fetch proxy
 
-A reference proxy page for scripts' `fetch()` in `@rive-app/webgl2-threads`.
+A reference proxy page for scripts' `fetch()` in `@rive-app/webgl2`,
+`@rive-app/webgl2-threads`, and `@rive-app/webgpu`.
 
 By default, scripts' requests leave from your page with the browser's
 `fetch()`. With a proxy, the runtime loads this page in a hidden, sandboxed

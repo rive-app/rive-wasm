@@ -2,7 +2,8 @@
 // server, so nothing comes from the network. /<mode>/<package>/ opens the
 // harness on js/npm/<package>. Pages under /isolated/ get the COOP/COEP
 // headers threads need; pages under /plain/ don't, which makes a threaded
-// package load unthreaded. fixture/ is the runtime's web scripting fixtures.
+// package load unthreaded. fixture/ is the runtime's web scripting fixtures,
+// scripting/ is test/scripting/fixture.
 import { test as base, expect } from "@playwright/test";
 import { existsSync, readFileSync } from "fs";
 import http from "http";
@@ -38,6 +39,8 @@ const fileFor = (pkg, path) => {
     return join(assets, name.slice("assets/".length));
   if (name.startsWith("fixture/"))
     return join(scriptFixtures, name.slice("fixture/".length));
+  if (name.startsWith("scripting/"))
+    return join(here, "../scripting/fixture", name.slice("scripting/".length));
   return join(packages, pkg.replace(/[./]/g, ""), name);
 };
 
