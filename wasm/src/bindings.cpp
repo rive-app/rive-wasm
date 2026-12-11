@@ -772,7 +772,6 @@ EMSCRIPTEN_BINDINGS(RiveWASM)
 #ifdef WITH_RIVE_SCRIPTING_WASM
         .function("startScripts", &rive::File::startScripts)
 #endif
-        .function("displayScale", &rive::File::displayScale)
         .function("defaultArtboard",
                   optional_override([](rive::File& self) -> rive::ArtboardInstance* {
                       return self.artboardAt(0).release();
@@ -1057,6 +1056,9 @@ EMSCRIPTEN_BINDINGS(RiveWASM)
         .property("volume",
                   select_overload<float() const>(&rive::Artboard::volume),
                   select_overload<void(float)>(&rive::Artboard::volume))
+        .property("displayScale",
+                  select_overload<float() const>(&rive::Artboard::displayScale),
+                  select_overload<void(float)>(&rive::Artboard::displayScale))
         .function("buildFocusTreeWithParent",
                   optional_override([](rive::ArtboardInstance& self, rive::FocusNode* parentNode) {
                       self.buildFocusTree(parentNode ? rive::ref_rcp(parentNode) : nullptr);

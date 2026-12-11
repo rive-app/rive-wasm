@@ -3312,7 +3312,6 @@ export class Rive {
         }
       }
       this.file = this.riveFile.getInstance();
-      this.reportDisplayScale();
       // Initialize and draw frame
       this.initArtboard(
         artboardName,
@@ -3551,6 +3550,7 @@ export class Rive {
 
     this.artboard = rootArtboard;
     rootArtboard.volume = this._volume * audioManager.systemVolume;
+    this.reportDisplayScale();
 
     // A new artboard has to be drawn, so a settled loop restarts.
     this.wake();
@@ -5420,12 +5420,11 @@ export class Rive {
     }
   }
 
-  // Not per frame: the scale is per file, and instances sharing one would trade
-  // it every frame.
   private reportDisplayScale(): void {
-    this.file?.displayScale(
-      this.canvasPixelRatio * this._layout.layoutScaleFactor,
-    );
+    if (this.artboard) {
+      this.artboard.displayScale =
+        this.canvasPixelRatio * this._layout.layoutScaleFactor;
+    }
   }
 
   /**

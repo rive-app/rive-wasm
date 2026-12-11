@@ -665,11 +665,6 @@ export declare class File {
    */
   viewModelCount(): number;
   /**
-   * Reports device pixels per layout point to scripts in this file
-   * @param scale - Device pixels per layout point
-   */
-  displayScale(scale: number): void;
-  /**
    * Returns a view model by the index in which it is located in the file
    * @returns ViewModel
    */
@@ -752,6 +747,12 @@ export declare class Artboard {
    */
   get volume(): number;
   set volume(val: number);
+  /**
+   * Device pixels per layout point where the artboard is shown, as its layout
+   * scripts are told. 0 until one is set.
+   */
+  get displayScale(): number;
+  set displayScale(val: number);
 
   /**
    * Getter and setter for the artboard width
