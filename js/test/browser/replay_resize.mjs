@@ -20,9 +20,10 @@ const watchdog = setTimeout(() => {
 }, 120000);
 
 // Runs on every pthread worker before the runtime: counts size changes to a
-// canvas that has a context, and the tasks that ended before drawing to it.
+// canvas that has a context, and the tasks that ended before drawing to it,
+// and keeps the last width given to it.
 const prelude = `(() => {
-  const stats = { sizes: 0, undrawn: 0 };
+  const stats = { sizes: 0, undrawn: 0, width: 0 };
   setInterval(() => postMessage({ __resizeStats: stats }), 50);
   const live = new WeakSet();
   let pending = null;
@@ -33,7 +34,9 @@ const prelude = `(() => {
     const d = Object.getOwnPropertyDescriptor(P, key);
     Object.defineProperty(P, key, { configurable: true, get: d.get, set(v) {
       d.set.call(this, v);
-      if (!live.has(this) || pending) return;
+      if (!live.has(this)) return;
+      stats.width = this.width;
+      if (pending) return;
       pending = this; stats.sizes++;
       // Microtasks run once the task's script returns, before it presents.
       queueMicrotask(() => { if (pending) { pending = null; stats.undrawn++; } });
@@ -62,6 +65,7 @@ window.Worker = function (url, options) {
   return w;
 };
 window.resizeStats = () => [...totals.values()].reduce((a, s) => ({ sizes: a.sizes + s.sizes, undrawn: a.undrawn + s.undrawn }), { sizes: 0, undrawn: 0 });
+window.workerHasWidth = (width) => [...totals.values()].some((s) => s.width === width);
 </script><script src="/rive.js"></script><script>
 rive.RuntimeLoader.setWasmUrl('/rive.wasm');
 rive.RuntimeLoader.setWasmThreadsUrl('/rive_threads.wasm');
@@ -88,6 +92,14 @@ window.resizeSteps = async (n) => {
     }
     canvas.style.width = (301 + i) + 'px';
     window.riveInstance.resizeDrawingSurfaceToCanvas();
+    // The page draws nothing while the worker is behind, as it is for the
+    // first frame's GPU work, so this size could otherwise share a frame with
+    // the next.
+    const width = canvas.width;
+    for (let j = 0; !window.workerHasWidth(width); j++) {
+      if (j === 300) throw new Error('width ' + width + " never reached the worker's canvas");
+      await frame();
+    }
     // Lets the worker finish replaying, so the next resize finds it idle.
     for (let j = 0; j < 4; j++) await frame();
   }
@@ -136,7 +148,8 @@ try {
   if (pageErrors.length) {
     throw new Error('page errors: ' + pageErrors.join('; '));
   }
-  if (stats.sizes < RESIZES - 4) {
+  // Each step waits for the worker, so every one is a size change of its own.
+  if (stats.sizes < RESIZES) {
     throw new Error(`only ${stats.sizes} of ${RESIZES} resizes reached the worker's canvas`);
   }
   if (stats.undrawn > 0) {
