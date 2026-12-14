@@ -91,9 +91,10 @@ while getopts "clswtmnr:" flag; do
         PREMAKE_FLAGS+="--wasm_threads --with_rive_process_isolation "
         ;;
     n)
-        # Script fetch() and Cloud sockets; the host still enables them at runtime
+        # Script fetch() and Cloud sockets; the host still enables them at
+        # runtime. Datagrams too, for rooms over WebRTC.
         OPTIONS=$((OPTIONS + 1))
-        PREMAKE_FLAGS+="--with_rive_scriptnet "
+        PREMAKE_FLAGS+="--with_rive_scriptnet --with_rive_datagram "
         ;;
     r)
         OPTIONS=$((OPTIONS + 2))
