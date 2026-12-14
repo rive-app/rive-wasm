@@ -153,6 +153,9 @@ done
 if [[ "$PREMAKE_FLAGS" == *with_rive_scriptnet* ]]; then
     BUNDLE_PATHS+=(js/script_fetch.js js/script_socket.js)
 fi
+if [[ "$PREMAKE_FLAGS" == *with_rive_datagram* ]]; then
+    BUNDLE_PATHS+=(js/script_rtc.js)
+fi
 if [[ "$PREMAKE_FLAGS" == *with_rive_process_isolation* ]]; then
     BUNDLE_PATHS+=(js/scene_factory_extern.js)
 fi

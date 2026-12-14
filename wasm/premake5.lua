@@ -270,6 +270,12 @@ do
             '--pre-js ' .. path.getabsolute('./js/script_fetch.js'),
             '--pre-js ' .. path.getabsolute('./js/script_socket.js'),
         })
+        if _OPTIONS['with_rive_datagram'] then
+            -- And of src/script_rtc.cpp: rooms over WebRTC.
+            linkoptions({
+                '--pre-js ' .. path.getabsolute('./js/script_rtc.js'),
+            })
+        end
     end
 
     filter({ 'options:with_rive_scripting' })

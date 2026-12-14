@@ -17,6 +17,8 @@ using namespace rive::scriptnet;
 
 // src/script_socket.cpp
 void setPageSocketsEnabled(bool enabled);
+// src/script_rtc.cpp
+void setPageDatagramsEnabled(bool enabled);
 
 namespace
 {
@@ -362,6 +364,7 @@ EXPORT void riveScriptFetchSetGeneral(bool enabled) { setGeneralFetchEnabled(ena
 EXPORT void riveScriptFetchSetEnabled(bool enabled)
 {
     setPageSocketsEnabled(enabled);
+    setPageDatagramsEnabled(enabled);
     if (!enabled)
     {
         setProvider(nullptr);
