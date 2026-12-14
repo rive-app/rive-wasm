@@ -5,6 +5,9 @@ set -e
 # published contents (e.g. a .d.ts importing a dir missing from the package).
 ./check_types.sh
 
+# Fail too if any of them needs newer JavaScript syntax than its pinned level.
+node check_syntax.mjs
+
 # A rerun after a partial release skips what already went out, and a transient
 # provenance or registry error gets another try.
 publish() {

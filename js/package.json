@@ -25,7 +25,8 @@
     "test": "jest",
     "test:scripting": "jest -c jest.scripting.config.js",
     "test:matrix": "s=0; for b in lite canvas_fallback webgl2; do RIVE_BUILD=$b jest || s=1; done; exit $s",
-    "check:types": "./check_types.sh"
+    "check:types": "./check_types.sh",
+    "check:syntax": "node check_syntax.mjs"
   },
   "keywords": [
     "rive",
@@ -68,6 +69,7 @@
     "@types/offscreencanvas": "^2019.7.3",
     "@typescript-eslint/eslint-plugin": "^8.19.0",
     "@typescript-eslint/parser": "^8.19.0",
+    "acorn": "^8.14.0",
     "auto-changelog": "^2.5.0",
     "babel-jest": "^29.7.0",
     "eslint": "^9.17.0",

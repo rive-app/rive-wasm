@@ -1,12 +1,14 @@
 {
-  "exclude": ["examples/**/*", "test/**/*"],
+  "exclude": ["examples/**/*", "test/**/*", "npm/**/*", "build/**/*"],
   "compilerOptions": {
     "outDir": "./build/",
     "noImplicitAny": true,
     "sourceMap": true,
     "moduleResolution": "node",
     "module": "esnext",
-    "target": "es5",
+    "target": "es2020",
+    "lib": ["es2020", "dom", "dom.iterable"],
+    "useDefineForClassFields": false,
     "esModuleInterop": true,
     "allowJs": true,
     "declaration": true,

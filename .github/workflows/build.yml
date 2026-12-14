@@ -35,5 +35,7 @@ jobs:
         env:
           PAT_GITHUB: ${{ secrets.PAT_GITHUB }}
         run: cd js && ./build.sh
+      - name: Check bundle syntax level
+        run: cd js && npm run check:syntax
       - name: Run tests
         run: cd js && npm test
