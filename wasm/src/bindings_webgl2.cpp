@@ -749,6 +749,15 @@ public:
 
     RenderContext* gpuRenderContext() const { return m_renderContext.get(); }
 
+    // Scripts recording for this context hear of it.
+    void contextLost()
+    {
+#ifdef RIVE_CANVAS
+        m_renderContext->deviceLoss()->note(ore::DeviceLostReason::unknown,
+                                            "the WebGL context was lost");
+#endif
+    }
+
     RenderContextGLImpl* renderContextGL() const
     {
         return m_renderContext->static_impl_cast<RenderContextGLImpl>();
@@ -1981,7 +1990,14 @@ public:
         destroyContext();
     }
 
-    void contextLost() { m_lost = true; }
+    void contextLost()
+    {
+        m_lost = true;
+        if (m_renderer != nullptr)
+        {
+            m_renderer->contextLost();
+        }
+    }
     // Everything resident died with the old context, so the page has to
     // record it all again through a fresh renderer.
     void contextRestored()
@@ -2594,6 +2610,7 @@ EMSCRIPTEN_BINDINGS(RiveWASM_WebGL2)
         .function("resize", &WebGL2Renderer::resize)
         .function("saveClipRect", &WebGL2Renderer::saveClipRect)
         .function("setInkbleed", &WebGL2Renderer::setInkbleed)
+        .function("contextLost", &WebGL2Renderer::contextLost)
 #if defined(RIVE_CANVAS) && defined(RIVE_ORE)
         .function("attachSession", &WebGL2Renderer::attachSession, allow_raw_pointers())
         .function("detachSession", &WebGL2Renderer::detachSession)

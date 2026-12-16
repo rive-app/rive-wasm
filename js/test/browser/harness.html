@@ -12,14 +12,38 @@
       // WebGPU validation errors nobody captured are only a console warning,
       // and only for the first few. Log every one as an error, on the page
       // and on the threads' workers (where the replay worker draws), so the
-      // test fails on it.
+      // test fails on it. A message on the channel loses every WebGPU device
+      // and every WebGL2 context of an OffscreenCanvas made after this ran,
+      // which is how loseGPU() reaches the ones a worker holds. A device asked
+      // for after that is held back, so what drew with the lost one gets
+      // frames before a worker has its replacement.
       const gpuErrorHook = `(() => {
+        const devices = [];
+        const contexts = [];
+        let lost = false;
+        new BroadcastChannel("rive-lose-gpu").onmessage = () => {
+          lost = true;
+          devices.forEach((device) => device.destroy());
+          // One the runtime already let go of has no extensions.
+          contexts.forEach((gl) =>
+            gl.getExtension("WEBGL_lose_context")?.loseContext());
+        };
+        if (typeof OffscreenCanvas !== "undefined") {
+          const getContext = OffscreenCanvas.prototype.getContext;
+          OffscreenCanvas.prototype.getContext = function (...args) {
+            const context = getContext.apply(this, args);
+            if (context && args[0] === "webgl2") contexts.push(context);
+            return context;
+          };
+        }
         if (typeof GPUAdapter === "undefined") return;
         const requestDevice = GPUAdapter.prototype.requestDevice;
         GPUAdapter.prototype.requestDevice = async function (...args) {
+          if (lost) await new Promise((resolve) => setTimeout(resolve, 500));
           const device = await requestDevice.apply(this, args);
           device.addEventListener("uncapturederror", (e) =>
             console.error("WebGPU error: " + e.error.message));
+          devices.push(device);
           return device;
         };
       })();`;
@@ -58,7 +82,16 @@
           this.__watched = true;
           this.addEventListener("webglcontextlost", () => (this.__lost = true));
         }
+        if (context && args[0] === "webgl2") this.__webgl2 = context;
         return context;
+      };
+
+      // Loses every WebGPU device and WebGL2 context, the workers' included.
+      window.loseGPU = () => {
+        new BroadcastChannel("rive-lose-gpu").postMessage(0);
+        for (const canvas of document.querySelectorAll("canvas")) {
+          canvas.__webgl2?.getExtension("WEBGL_lose_context").loseContext();
+        }
       };
 
       // Creates a Rive instance on a fresh canvas (200x200 unless `size` says

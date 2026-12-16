@@ -159,6 +159,12 @@ Module["onRuntimeInitialized"] = function () {
     renderer._width = canvas.width;
     renderer._height = canvas.height;
     renderer._gl = gl;
+    // Nothing restores it here, but its scripts are told.
+    const contextLost = function () {
+      renderer["contextLost"]();
+    };
+    canvas.addEventListener("webglcontextlost", contextLost);
+    gl.isContextLost() && contextLost();
     // Re-bind our context before any teardown that routes into glDelete*, which
     // deref the *current* GLctx.
     renderer.bindContext = function () {
@@ -168,6 +174,7 @@ Module["onRuntimeInitialized"] = function () {
     };
     var nativeDelete = renderer.delete;
     renderer.delete = function () {
+      canvas.removeEventListener("webglcontextlost", contextLost);
       this.bindContext();
       nativeDelete.call(this);
       GL.deleteContext(this._handle);

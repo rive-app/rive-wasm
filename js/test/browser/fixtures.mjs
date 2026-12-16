@@ -139,6 +139,46 @@ export const allowErrors = async (page, errors, during) => {
 };
 
 /**
+ * Plays scripting/gpu_lost.riv as a GPU Canvas file, loses every GPU device
+ * and WebGL2 context, and resolves with what its script heard of the loss.
+ * Where the script can read a buffer, its read after the loss must reject
+ * for the loss. With `reloads` the host then gets a device back and must
+ * load the file again, so the script starts a second time.
+ */
+export const hearLostGPU = async (page, errors, { reloads = false } = {}) => {
+  const said = [];
+  page.on("console", (m) => m.text().startsWith("gpu ") && said.push(m.text()));
+  await page.evaluate(() =>
+    window.createRive({
+      src: "scripting/gpu_lost.riv",
+      autoplay: true,
+      enableGPUCanvas: true,
+    }),
+  );
+  await expect.poll(() => said[0]).toMatch(/^gpu listening, reads/);
+  const heard = (start) => said.find((line) => line.startsWith(start));
+  await allowErrors(page, errors, async () => {
+    await page.evaluate(() => window.loseGPU());
+    await expect.poll(() => heard("gpu lost")).toBeDefined();
+    if (said[0].endsWith("true")) {
+      await expect
+        .poll(() => heard("gpu read"))
+        .toBe("gpu read failed: GPUBuffer.read: the GPU device was lost");
+    }
+    if (reloads) {
+      await expect
+        .poll(() => said.filter((line) => line === said[0]).length)
+        .toBe(2);
+      // The script that lost its device heard, not the one loaded after.
+      expect(said.indexOf(heard("gpu lost"))).toBeLessThan(
+        said.lastIndexOf(said[0]),
+      );
+    }
+  });
+  return heard("gpu lost");
+};
+
+/**
  * A canvas's pixels from a screenshot, as { width, height, data } with RGBA
  * bytes. The canvas's own pixels aren't readable from the page once a frame
  * has been presented (and not at all from a worker's canvas).

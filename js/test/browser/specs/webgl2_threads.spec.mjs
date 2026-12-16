@@ -8,7 +8,13 @@
 // assets/browser_smoke/browser_smoke.riv: artboard `Main` 200x200, black; a
 // red 100x100 rect `hit` at (50..150, 50..150); state machine `SM` fires the
 // event `clicked` on pointer down over `hit`.
-import { test, expect, openHarness, expectPixel } from "../fixtures.mjs";
+import {
+  test,
+  expect,
+  openHarness,
+  expectPixel,
+  hearLostGPU,
+} from "../fixtures.mjs";
 
 const RED = [255, 0, 0];
 const BLACK = [0, 0, 0];
@@ -154,6 +160,13 @@ test.describe("isolated page, enableGPUCanvas (replay worker)", () => {
     await expectPixel(page, canvas, 10, 10, BLACK);
   });
 
+  test("a script hears of the worker's lost context", async ({
+    page,
+    errors,
+  }) => {
+    expect(await hearLostGPU(page, errors)).toBe("gpu lost: unknown");
+  });
+
   test("a mouse press on a listener fires its event", async ({ page }) => {
     const canvas = await loadSmoke(page, { enableGPUCanvas: true });
     expect(await replaysOnWorker(page)).toBe(true);
@@ -211,6 +224,15 @@ test.describe("plain page (no COOP/COEP)", () => {
     expect(state).toEqual({ isolated: false, refusal: "notIsolated" });
     await expectPixel(page, canvas, 100, 100, RED);
     await expectPixel(page, canvas, 10, 10, BLACK);
+  });
+
+  test("a script hears of the page's lost context", async ({
+    page,
+    origin,
+    errors,
+  }) => {
+    await openHarness(page, origin, "plain");
+    expect(await hearLostGPU(page, errors)).toBe("gpu lost: unknown");
   });
 
   test("scripts fetch on the unthreaded build", async ({ page, origin }) => {

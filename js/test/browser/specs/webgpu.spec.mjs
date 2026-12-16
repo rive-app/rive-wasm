@@ -39,6 +39,7 @@ import {
   decodeOutcomes,
   decodeReleased,
   loadBrowserImages,
+  hearLostGPU,
 } from "../fixtures.mjs";
 
 const ORANGE = [230, 77, 26];
@@ -623,6 +624,17 @@ for (const [mode, onWorker] of [
         await expectUndecodableImageFreed(page, errors, false);
       });
     }
+
+    test(`a script hears of the ${onWorker ? "worker" : "page"}'s lost device`, async ({
+      page,
+      errors,
+    }) => {
+      // The worker asks for a new device, and the page then loads the file
+      // again.
+      expect(await hearLostGPU(page, errors, { reloads: onWorker })).toBe(
+        "gpu lost: destroyed",
+      );
+    });
 
     test("an instance made right after the device is lost waits for the new one", async ({
       page,

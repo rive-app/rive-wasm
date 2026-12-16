@@ -205,6 +205,9 @@ async function clipDistancesCompile(device) {
 
 // Renderers made from now on draw with a new device, requested right away.
 function webgpuDeviceLost(device, info) {
+  // Scripts drawing with it are told, whichever device comes next.
+  device === moduleWebGPUDevice &&
+    Module["_riveWebGPUDeviceLost"](info["reason"] === "destroyed");
   if (Module["preinitializedWebGPUDevice"] !== device) {
     return;
   }

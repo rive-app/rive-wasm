@@ -88,6 +88,10 @@ static std::atomic<uint32_t> s_nextWebImageID{1};
 // textures made for them know which device they belong to.
 static thread_local wgpu::Device t_device;
 static thread_local uint32_t t_deviceGeneration = 0;
+#ifdef RIVE_CANVAS
+// Followed by every render context made for t_device.
+static thread_local std::shared_ptr<ore::DeviceLoss> t_deviceLoss;
+#endif
 // Whether t_device rejects a viewport that reaches past its target, as
 // webgpu_renderer.js probed it.
 static thread_local bool t_viewportMustFitTarget = false;
@@ -852,6 +856,9 @@ public:
         m_format(format),
         m_deviceGeneration(t_deviceGeneration)
     {
+#ifdef RIVE_CANVAS
+        m_renderContext->deviceLoss()->follow(t_deviceLoss);
+#endif
         resize(width, height);
         WebGPUFactory::Instance()->registerRenderer(this);
     }
@@ -2338,6 +2345,22 @@ EXPORT void riveWebGPUSetDevice(WGPUDevice device, bool viewportMustFitTarget)
     t_device = device != nullptr ? wgpu::Device::Acquire(device) : wgpu::Device();
     t_viewportMustFitTarget = device != nullptr && viewportMustFitTarget;
     ++t_deviceGeneration;
+#ifdef RIVE_CANVAS
+    t_deviceLoss = device != nullptr ? std::make_shared<ore::DeviceLoss>() : nullptr;
+#endif
+}
+
+// The device last handed over is gone, by the page's own destroy() or not.
+EXPORT void riveWebGPUDeviceLost(bool destroyed)
+{
+#ifdef RIVE_CANVAS
+    if (t_deviceLoss != nullptr)
+    {
+        t_deviceLoss->note(destroyed ? ore::DeviceLostReason::destroyed
+                                     : ore::DeviceLostReason::unknown,
+                           "the WebGPU device was lost");
+    }
+#endif
 }
 
 // Draws with the device webgpu_renderer.js last handed over; the canvas is

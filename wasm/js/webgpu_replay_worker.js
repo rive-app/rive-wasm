@@ -81,6 +81,7 @@ const riveReplayWorkerBackend = {
         return;
       }
       console.error("Rive: WebGPU device lost: " + info["message"]);
+      Module["_riveWebGPUDeviceLost"](info["reason"] === "destroyed");
       for (const surface of canvases.keys()) {
         Module["_riveReplayWorkerContextLost"](surface);
         lostSurfaces.add(surface);
