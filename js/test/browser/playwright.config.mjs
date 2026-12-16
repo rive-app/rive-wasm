@@ -42,5 +42,12 @@ export default defineConfig({
     { name: "lane", testMatch: /lane\.spec\.mjs$/ },
     { name: "decode-image", testMatch: /decode_image\.spec\.mjs$/ },
     { name: "webgl2-threads", testMatch: /webgl2_threads\.spec\.mjs$/ },
+    {
+      name: "webgl2-no-msaa",
+      testMatch: /webgl2_no_msaa\.spec\.mjs$/,
+      use: {
+        launchOptions: { args: ["--webgl-msaa-sample-count=4294967295"] },
+      },
+    },
   ],
 });

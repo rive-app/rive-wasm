@@ -187,14 +187,24 @@ Module["onRuntimeInitialized"] = function () {
   // throwaway context once per page, before any real canvas gets one.
   let _enableAntialiasCanvas = null;
   function probeAntialiasCanvas() {
-    const probeCanvas = document.createElement("canvas");
-    probeCanvas.width = 1;
-    probeCanvas.height = 1;
-    const gl = probeCanvas.getContext("webgl2", riveContextAttributes(true, false));
-    if (!gl) {
-      throw noWebGLMessage;
+    function probeContext(enableMSAA) {
+      const probeCanvas = document.createElement("canvas");
+      probeCanvas.width = 1;
+      probeCanvas.height = 1;
+      return probeCanvas.getContext("webgl2", riveContextAttributes(enableMSAA, false));
     }
-    const preferred = riveCanvasAntialiasPreferred(gl);
+    let gl = probeContext(true);
+    let preferred = false;
+    if (gl) {
+      preferred = riveCanvasAntialiasPreferred(gl);
+    } else {
+      // Some GPUs can't make a context with "antialias:true" (rive-wasm#456).
+      // Without it, the renderer does its own MSAA, as the replay worker does.
+      gl = probeContext(false);
+      if (!gl) {
+        throw noWebGLMessage;
+      }
+    }
     // Unreleased, it counts toward the page's context limit until GC.
     const ext = gl.getExtension("WEBGL_lose_context");
     ext && ext["loseContext"]();
