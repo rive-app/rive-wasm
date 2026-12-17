@@ -39,6 +39,10 @@ const highLevelPlugins = (dir) => [
             ),
           },
           {
+            source: "build/src/xr.d.ts",
+            destination: path.resolve(__dirname, `npm/${dir}/xr.d.ts`),
+          },
+          {
             source: "build/src/utils",
             destination: path.resolve(__dirname, `npm/${dir}/utils`),
           },
@@ -54,6 +58,11 @@ const highLevelPlugins = (dir) => [
 
 // Only webgl2-threads and webgpu bundle a threaded build.
 const noThreads = { "./rive_threads.mjs": false };
+
+// The canvas packages have no GPU for a headset to show through.
+const noHeadset = {
+  "./xr_driver": path.resolve(__dirname, "src/xr_driver_none.ts"),
+};
 
 // Uses canvas_advanced with an externally loaded wasm file.
 const canvas = {
@@ -83,6 +92,7 @@ const canvas = {
     },
     alias: {
       ...noThreads,
+      ...noHeadset,
       "./rive_advanced.mjs": path.resolve(
         __dirname,
         "npm/canvas_advanced/canvas_advanced.mjs"
@@ -112,6 +122,7 @@ const canvasLite = {
     ...canvas.resolve,
     alias: {
       ...noThreads,
+      ...noHeadset,
       "./rive_advanced.mjs": path.resolve(
         __dirname,
         "npm/canvas_advanced_lite/canvas_advanced.mjs"
@@ -153,6 +164,7 @@ const canvasSingle = {
     },
     alias: {
       ...noThreads,
+      ...noHeadset,
       "./rive_advanced.mjs": path.resolve(
         __dirname,
         "npm/canvas_advanced_single/canvas_advanced_single.mjs"

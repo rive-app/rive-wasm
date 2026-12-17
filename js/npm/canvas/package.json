@@ -33,6 +33,7 @@
     "rive.d.ts",
     "rive_advanced.mjs.d.ts",
     "runtimeLoader.d.ts",
+    "xr.d.ts",
     "utils",
     "semantics"
   ],

@@ -16,6 +16,8 @@ interface FontWrapper {
 
 interface RiveOptions {
   locateFile(file: string): string;
+  /** `@rive-app/webgpu`: ask for a device a WebXR session can show. */
+  riveXRCompatible?: boolean;
   wasmBinary?: ArrayBuffer;
 }
 
@@ -293,6 +295,44 @@ export declare class DeferredSession {
    * that marks the stream, so a later read reports every frame as recorded.
    */
   recordedThisFrame(): boolean;
+  /**
+   * @experimental Makes the session a headset's, so the file's scripts get XR views.
+   * Call before the file imports through the session.
+   */
+  enableXR?(): void;
+  /** @experimental One WebXR frame's session state, cameras and inputs. */
+  latchXR?(
+    state: number,
+    blendMode: number,
+    space: number,
+    displayTime: number,
+    viewWidth: number,
+    viewHeight: number,
+    near: number,
+    far: number,
+    canvasAspect: number,
+    views: Float32Array,
+    inputs: Float32Array,
+    joints: Float32Array,
+  ): void;
+  /**
+   * @experimental What points at the flat panel this frame: x then y from 0 to 1 from
+   * its top left, then 1 while pressed. Null when nothing does.
+   */
+  xrPanelPointer?(): number[] | null;
+  /** Tells scripts the display's rate; answers the rate they would like. */
+  xrRefreshRates?(rate: number, rates: number[]): number;
+  /** What scripts asked to shake: index, amplitude, seconds, frequency. */
+  xrTakeVibrations?(): number[];
+  /** @experimental Tells scripts the WebXR session is over. */
+  endXR?(): void;
+  /** @experimental The blend mode a script asked for as its number, -1 for none. */
+  xrPreferredBlendMode?(): number;
+  /** @experimental The world origin a script asked for as its number, -1 for none. */
+  xrPreferredSpace?(): number;
+  /** @experimental The clip planes scripts asked for, in meters. */
+  xrNear?(): number;
+  xrFar?(): number;
 }
 
 export interface RendererOptions {
@@ -308,6 +348,11 @@ export interface RendererOptions {
    * deferred sessions. A canvas handed over before keeps going to the worker.
    */
   replayWorker?: boolean;
+  /**
+   * @experimental (webgl2 only) Makes the canvas's context one a WebXR session can use.
+   * It has to be asked for when the context is created.
+   */
+  xr?: boolean;
   /**
    * @experimental (webgl2-threads and webgpu only) Called when the replay worker
    * restores the renderer's lost context, so an idle instance still draws
@@ -793,6 +838,13 @@ export declare class Artboard {
    * @param renderer - Renderer context to draw with
    */
   draw(renderer: CanvasRenderer | Renderer): void;
+  /**
+   * @experimental Has the artboard's scripts draw a headset's views. Call once per XR
+   * frame, between the renderer's clear and flush.
+   */
+  xrDraw?(): void;
+  /** @experimental Tells the artboard's scripts an XR session started, ended or changed. */
+  xrSessionChanged?(): void;
   /**
    * Creates a LinearAnimation for the animation with the given name
    *

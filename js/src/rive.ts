@@ -1,5 +1,7 @@
 import * as rc from "./rive_advanced.mjs";
 import { Animation } from "./animation";
+import { XRMode, XRPanelPointer, XRUnavailableError } from "./xr";
+import { XRDriver, xrModeFor } from "./xr_driver";
 import {
   RuntimeLoader,
   cloudOptions,
@@ -42,6 +44,8 @@ class RiveError extends Error {
 }
 
 export { RiveFontClassUtil as RiveFont };
+export { XRUnavailableError };
+export type { XRMode };
 export type { FallbackFontFetchOptions } from "./utils";
 export { SemanticMode };
 export type { RiveSemanticsOptions };
@@ -1729,6 +1733,17 @@ export interface RiveParameters {
    */
   enableGPUCanvas?: boolean;
   /**
+   * @experimental
+   *
+   * Lets this instance show its file in a headset through WebXR: call
+   * `enterXR()` from a click to start. It turns on `enableGPUCanvas` and keeps
+   * the canvas on the page, off the replay worker, since WebXR lives on the
+   * page. It has to be chosen up front because the canvas's drawing context
+   * is made for it. Only on the `@rive-app/webgl2` and `@rive-app/webgpu` packages.
+   * False by default.
+   */
+  xr?: boolean;
+  /**
    * @experimental This API is early and may encounter breaking behavior change without a major version bump
    *
    * With `enableGPUCanvas`, on `@rive-app/webgl2-threads`, or `@rive-app/webgpu`
@@ -1915,6 +1930,11 @@ export interface RiveFileParameters {
    * False by default.
    */
   enableGPUCanvas?: boolean;
+  /**
+   * @experimental Lets the file's scripts see a headset's views. Implies
+   * `enableGPUCanvas`. See {@link RiveParameters.xr}.
+   */
+  xr?: boolean;
 }
 
 /**
@@ -2013,6 +2033,7 @@ export class RiveFile implements rc.FinalizableTarget {
   // The session this file imported through, null when immediate. Owned here:
   // it has to outlive the file, so it is deleted after the file is released.
   private session: rc.DeferredSession | null = null;
+  private xr: boolean = false;
 
   // Attaching is once per session: a detached session can never replay again,
   // so a claimed file re-imports for the next instance implicitly. Mirrors the native
@@ -2031,7 +2052,9 @@ export class RiveFile implements rc.FinalizableTarget {
   constructor(params: RiveFileParameters) {
     this.src = params.src;
     this.buffer = params.buffer;
-    this.deferred = !!params.enableGPUCanvas;
+    this.xr = !!params.xr;
+    if (this.xr) RuntimeLoader.setXRCompatible(true);
+    this.deferred = !!params.enableGPUCanvas || this.xr;
 
     if (params.assetLoader) this.assetLoader = params.assetLoader;
     this.enableRiveAssetCDN =
@@ -2090,6 +2113,10 @@ export class RiveFile implements rc.FinalizableTarget {
     }
     if (this.deferred && this.session === null) {
       this.session = RiveFile.makeDeferredSession(this.runtime);
+      // Before the import, so the file's scripts find a headset.
+      if (this.xr) {
+        this.session?.enableXR?.();
+      }
     }
     let loader;
     if (this.assetLoader) {
@@ -2283,6 +2310,11 @@ export class RiveFile implements rc.FinalizableTarget {
     return this.deferred;
   }
 
+  /** @internal The session of a file imported with `xr`, for its XR driver. */
+  public get xrSession(): rc.DeferredSession | null {
+    return this.xr ? this.session : null;
+  }
+
   /**
    * @internal Whether this file's session has ever been attached to a renderer.
    * Attaching is once per session, so a claimed file re-imports for the next
@@ -2327,6 +2359,7 @@ export class RiveFile implements rc.FinalizableTarget {
       cloud: this.cloud,
       enablePerfMarks: this.enablePerfMarks,
       enableGPUCanvas: deferred,
+      xr: deferred && this.xr,
     });
     await copy.init();
     return copy;
@@ -2454,6 +2487,11 @@ export class Rive {
   // Deferred rendering was requested for this instance. The file it renders
   // has the final say, since a file's mode is fixed at import.
   private deferredRenderer: boolean = false;
+  private xr: boolean = false;
+  private _xrDriver: XRDriver | null = null;
+  private _xrPointer: XRPanelPointer | null = null;
+  // Set for the one draw that starts or follows the end of an XR session.
+  private _xrSessionChanged: boolean = false;
 
   // Whether a deferred instance may hand its canvas to the replay worker.
   private useReplayWorker: boolean = true;
@@ -2725,8 +2763,10 @@ export class Rive {
     if (this.enablePerfMarks) RuntimeLoader.enablePerfMarks = true;
     this._focusOptions = params.focusOptions ?? this._focusOptions;
     this._tabIndex = params.tabIndex ?? null;
-    this.deferredRenderer = !!params.enableGPUCanvas;
-    this.useReplayWorker = params.useReplayWorker ?? true;
+    this.xr = !!params.xr;
+    if (this.xr) RuntimeLoader.setXRCompatible(true);
+    this.deferredRenderer = !!params.enableGPUCanvas || this.xr;
+    this.useReplayWorker = (params.useReplayWorker ?? true) && !this.xr;
     this._inkbleedCapable = !!params.enableInkbleed;
     this._inkbleed = this._inkbleedCapable;
 
@@ -2962,6 +3002,7 @@ export class Rive {
             useOffscreenRenderer,
             {
               inkbleed: this._inkbleedCapable,
+              xr: this.xr,
               // An immediate file would only re-import for the worker.
               replayWorker:
                 this.deferredRenderer &&
@@ -3275,6 +3316,7 @@ export class Rive {
           enablePerfMarks: this.enablePerfMarks,
           // The instance owns this file, so its flag is the file's flag.
           enableGPUCanvas: this.deferredRenderer,
+          xr: this.xr,
         });
         this.riveFile = riveFile;
         await riveFile.init();
@@ -3620,6 +3662,11 @@ export class Rive {
     // called this from a callback doesn't settle.
     this.removeFromSettledInstances();
     this._wakeGeneration++;
+    // The session's own callback draws its frames, and nothing may be drawn
+    // into them between two.
+    if (this.inXR) {
+      return;
+    }
     if (document?.timeline?.currentTime) {
       if (this.loaded && this.artboard && !this.frameRequestId) {
         this.draw(null);
@@ -3973,7 +4020,9 @@ export class Rive {
     }
     // While settled, a timed frame only polls gamepads; pad input or an
     // out-of-frame draw wakes.
-    if (this.isInSettledInstances) {
+    // A headset is never still: its frames are drawn however quiet the
+    // scene.
+    if (this.isInSettledInstances && !this.inXR) {
       const padInput =
         time !== null &&
         !!this._gamepadInteractions?.handleGamepadInputs(
@@ -4048,6 +4097,7 @@ export class Rive {
     // Deferred work must be read before the renderer clears below.
     const settles =
       this._enableSettling &&
+      !this.inXR &&
       time !== null &&
       elapsedTime > 0 &&
       hasSurface &&
@@ -4058,13 +4108,18 @@ export class Rive {
     if (!hasSurface) {
       this._needsRedraw = true;
     }
-    if (!this._hasZeroSize && hasSurface) {
+    // A page may well hide a canvas nobody sees during a session.
+    if ((!this._hasZeroSize || this.inXR) && hasSurface) {
       // If there was no dirt on this frame, do not clear and draw. The deferred
       // term has to be read here, before `clear()` below: clearing opens the
       // session's recording window and marks its stream, so a read taken after
       // it reports every frame as dirty and nothing is ever skipped.
       if (
         this.drawOptimization == DrawOptimizationOptions.AlwaysDraw ||
+        // The wearer's head moves every frame, and the scripts are owed the
+        // news of a session ending.
+        this.inXR ||
+        this._xrSessionChanged ||
         this.artboard.didChange() ||
         this._deferredWorkPending() ||
         this._needsRedraw ||
@@ -4084,7 +4139,14 @@ export class Rive {
         }
 
         if (_perfFrame >= 0) performance.mark(`rive:artboard-draw:start:f${_perfFrame}`);
+        if (this._xrSessionChanged) {
+          this._xrSessionChanged = false;
+          this.artboard.xrSessionChanged?.();
+        }
         this.artboard.draw(renderer);
+        if (this.inXR) {
+          this.artboard.xrDraw?.();
+        }
         if (_perfFrame >= 0) {
           performance.mark(`rive:artboard-draw:end:f${_perfFrame}`);
           performance.measure(`rive:artboard-draw:f${_perfFrame}`, `rive:artboard-draw:start:f${_perfFrame}`, `rive:artboard-draw:end:f${_perfFrame}`);
@@ -4192,6 +4254,7 @@ export class Rive {
     }
     this.destroyed = true;
     this.removeFromSettledInstances();
+    this.stopXR();
     // Stop the renderer if it hasn't already been stopped.
     this.stopRendering();
     // Make the GL context backing this renderer current before any WASM teardown
@@ -4261,6 +4324,7 @@ export class Rive {
    * need to render Rive content in your session.
    */
   public deleteRiveRenderer() {
+    this.stopXR();
     if (this.renderer) {
       // A session outliving this renderer has to stop pointing at it, and its
       // replay state has to drop while this context is still alive. No-op when
@@ -4560,6 +4624,7 @@ export class Rive {
     if (!params.src && !params.buffer && !params.riveFile) {
       throw new RiveError(Rive.missingErrorMessage);
     }
+    this.stopXR();
     // Stop all animations
     this.stop();
     // Reinitialize
@@ -5174,7 +5239,148 @@ export class Rive {
     }
   }
 
+  /**
+   * @experimental
+   *
+   * Starts a WebXR session showing this instance's file in the headset. Needs
+   * `xr: true` at construction and must be called from a user gesture such as
+   * a click. Rejects when the page, browser or device cannot start one.
+   * The session paces the drawing until `exitXR`, whatever `stopRendering`
+   * said, since a headset with no new frames shows the wearer nothing.
+   *
+   * `mode` overrides what the file's scripts asked for: `"vr"` shows only
+   * the file, `"room"` the real room behind it. With neither, a headset
+   * shows the room where it can and a phone or tablet stays in VR, so its
+   * camera never starts unasked. A browser that refuses the room gets VR,
+   * and the file's scripts read which from `XRViews.blendMode`.
+   */
+  public async enterXR(mode?: XRMode): Promise<void> {
+    const session = this.riveFile?.xrSession ?? null;
+    const renderer = this.renderer;
+    if (!this.xr || !this.loaded || !renderer || session === null) {
+      throw new XRUnavailableError(
+        "Rive: enterXR needs `xr: true` on a loaded instance of a webgl2 or webgpu package.",
+      );
+    }
+    if (this.inXR) {
+      return;
+    }
+    const driver = new XRDriver(
+      this.canvas,
+      renderer as rc.Renderer,
+      session,
+      (pointer) => this.pointInXR(pointer),
+      (time, changed, resumed) => {
+        if (resumed) {
+          // The frames that went missing are not time the scene lived.
+          this.lastRenderTime = 0;
+        }
+        this._xrSessionChanged = this._xrSessionChanged || changed;
+        this.draw(time);
+        this.runtime?.resolveAnimationFrame();
+      },
+      () => {
+        this.pointInXR(null);
+        this._xrDriver = null;
+        // The scripts hear of the end on the page's next frame.
+        this._xrSessionChanged = true;
+        if (!this._explicitlyStoppedRendering && !this.destroyed) {
+          this.drawFrame();
+        }
+      },
+    );
+    await driver.enter(mode);
+    // The instance may have been cleaned up or loaded anew while the
+    // browser asked the wearer.
+    if (this.destroyed || this.renderer !== renderer || this.riveFile?.xrSession !== session) {
+      driver.stop(false);
+      throw new XRUnavailableError("Rive: the instance changed while entering XR.");
+    }
+    this._xrDriver = driver;
+    // The session paces the frames now.
+    if (this.frameRequestId) {
+      (this.runtime.cancelAnimationFrame ?? cancelAnimationFrame)(this.frameRequestId);
+      this.frameRequestId = null;
+    }
+  }
+
+  // Before the renderer or the file's session goes: the session's frames
+  // must not reach either again.
+  private stopXR(): void {
+    if (this._xrDriver !== null) {
+      this.pointInXR(null);
+      this._xrDriver.stop(true);
+      this._xrDriver = null;
+    }
+  }
+
+  // In a session the canvas is not on show and hears no pointer, so what
+  // the wearer points at on the panel is played to it as a mouse.
+  private pointInXR(pointer: XRPanelPointer | null): void {
+    const canvas = this.canvas as HTMLCanvasElement;
+    const was = this._xrPointer;
+    if (typeof canvas.getBoundingClientRect !== "function") {
+      return;
+    }
+    const rect = canvas.getBoundingClientRect();
+    // A hidden canvas has no place to point at.
+    if (rect.width === 0 || rect.height === 0) {
+      return;
+    }
+    const fire = (type: string, at: XRPanelPointer) =>
+      canvas.dispatchEvent(
+        new MouseEvent(type, {
+          clientX: rect.left + at.x * rect.width,
+          clientY: rect.top + at.y * rect.height,
+          button: 0,
+          bubbles: true,
+        }),
+      );
+    if (pointer === null) {
+      if (was !== null) {
+        if (was.pressed) {
+          fire("mouseup", was);
+        }
+        fire("mouseout", was);
+      }
+    } else {
+      if (was === null) {
+        fire("mouseover", pointer);
+      }
+      fire("mousemove", pointer);
+      if (pointer.pressed !== (was?.pressed ?? false)) {
+        fire(pointer.pressed ? "mousedown" : "mouseup", pointer);
+      }
+    }
+    this._xrPointer = pointer;
+  }
+
+  /**
+   * @experimental
+   *
+   * The mode `enterXR(mode)` would ask the browser for now, or null where
+   * it has no immersive session or the instance was not made with
+   * `xr: true`. For labeling the button that starts one.
+   */
+  public async xrMode(mode?: XRMode): Promise<XRMode | null> {
+    const session = this.xr ? (this.riveFile?.xrSession ?? null) : null;
+    return session === null ? null : xrModeFor(session, mode);
+  }
+
+  /** @experimental Ends the WebXR session `enterXR` started, if one runs. */
+  public exitXR(): void {
+    this._xrDriver?.exit();
+  }
+
+  /** @experimental Whether a WebXR session started by `enterXR` is running. */
+  public get inXR(): boolean {
+    return this._xrDriver !== null;
+  }
+
   private scheduleRendering() {
+    if (this.inXR) {
+      return;
+    }
     if (this.loaded && this.artboard && !this.frameRequestId) {
       if (this.runtime.requestAnimationFrame) {
         this.frameRequestId = this.runtime.requestAnimationFrame(

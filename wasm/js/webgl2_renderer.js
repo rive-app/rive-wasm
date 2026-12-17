@@ -1,7 +1,8 @@
 // Shared by the page's canvases and the replay worker's, so both make the same
 // kind of context.
-function riveContextAttributes(enableMSAA, inkbleed) {
+function riveContextAttributes(enableMSAA, inkbleed, xr) {
   return {
+    "xrCompatible": !!xr,
     "alpha": true,
     "depth": enableMSAA || inkbleed,
     "stencil": enableMSAA || inkbleed,
@@ -140,8 +141,8 @@ Module["onRuntimeInitialized"] = function () {
     };
   }
 
-  function makeGLRenderer(canvas, enableMSAA = false, inkbleed = false) {
-    var contextAttributes = riveContextAttributes(enableMSAA, inkbleed);
+  function makeGLRenderer(canvas, enableMSAA = false, inkbleed = false, xr = false) {
+    var contextAttributes = riveContextAttributes(enableMSAA, inkbleed, xr);
 
     var gl = canvas.getContext("webgl2", contextAttributes);
     if (!gl) {
@@ -183,6 +184,25 @@ Module["onRuntimeInitialized"] = function () {
     if (inkbleed) {
       renderer["setInkbleed"](true);
     }
+    // For a WebXR session: the context its layer is made on, and where each
+    // frame's views are copied. The layer's framebuffer is the browser's, so
+    // it is given a name our GL calls can bind it by.
+    renderer["xrContext"] = function () {
+      return this._gl;
+    };
+    renderer["setXRLayer"] = function (framebuffer, viewports) {
+      if (this._xrFramebuffer !== framebuffer) {
+        if (this._xrFramebufferId) {
+          GL.framebuffers[this._xrFramebufferId] = null;
+        }
+        this._xrFramebuffer = framebuffer;
+        this._xrFramebufferId = framebuffer ? GL.getNewId(GL.framebuffers) : 0;
+        if (framebuffer) {
+          GL.framebuffers[this._xrFramebufferId] = framebuffer;
+        }
+      }
+      this["setXRTarget"](this._xrFramebufferId || 0, viewports);
+    };
     return renderer;
   }
 
@@ -251,7 +271,12 @@ Module["onRuntimeInitialized"] = function () {
       // canvases, which a session cannot record for.
       return new OffscreenRenderer(canvas);
     }
-    return makeGLRenderer(canvas, _enableAntialiasCanvas, inkbleed);
+    return makeGLRenderer(
+      canvas,
+      _enableAntialiasCanvas,
+      inkbleed,
+      !!(options && options["xr"]),
+    );
   };
 
   const nativeDelete = Module["Artboard"]["prototype"]["delete"];

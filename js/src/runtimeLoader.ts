@@ -220,6 +220,8 @@ export class RuntimeLoader {
   private static replayWorker = !(
     typeof RIVE_NEEDS_WEBGPU !== "undefined" && RIVE_NEEDS_WEBGPU
   );
+  // Whether the WebGPU device is asked for as one a WebXR session can show.
+  private static xrCompatible = false;
   private static replayCapsArrived = false;
   private static readonly replayCapsTimeoutMs = 2000;
   // Script fetch options, or null while disabled.
@@ -371,7 +373,10 @@ export class RuntimeLoader {
     const threadsUrl = RuntimeLoader.wasmThreadsURL;
     if (RuntimeLoader.enablePerfMarks) performance.mark('rive:wasm-init:start');
     // Not a catch, which would also take a throw from a callback.
-    threads.default!({ locateFile: () => threadsUrl! }).then(
+    threads.default!({
+      locateFile: () => threadsUrl!,
+      riveXRCompatible: RuntimeLoader.xrCompatible,
+    }).then(
       RuntimeLoader.loaded,
       (error) => {
         RuntimeLoader.threadsOutcome = "loadFailed";
@@ -409,6 +414,7 @@ export class RuntimeLoader {
     rc.default({
       // Loads Wasm bundle
       locateFile: () => attemptedUrl,
+      riveXRCompatible: RuntimeLoader.xrCompatible,
       ...(wasmBinary ? { wasmBinary } : {})
     })
       .then(RuntimeLoader.loaded)
@@ -618,6 +624,17 @@ export class RuntimeLoader {
    */
   public static setReplayWorker(enabled: boolean): void {
     RuntimeLoader.replayWorker = enabled;
+  }
+
+  /**
+   * @experimental `@rive-app/webgpu` only. Asks for a WebGPU device a WebXR
+   * session can show, which `enterXR` needs. Has to be set before the runtime
+   * loads, since the device is requested then. An instance or file made with
+   * `xr: true` sets it, so call this only when the first one on the page is
+   * made without it.
+   */
+  public static setXRCompatible(enabled: boolean): void {
+    RuntimeLoader.xrCompatible = enabled;
   }
 
   // Gets whether a threaded runtime may replay on a worker

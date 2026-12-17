@@ -14,6 +14,7 @@
 
 #if defined(RIVE_CANVAS) && defined(RIVE_ORE)
 #include "rive/renderer/cmd/deferred_host.hpp"
+#include "web_xr_host.hpp"
 #if defined(WITH_RIVE_SCRIPTING)
 #include "rive/file.hpp"
 #include "rive/lua/rive_lua_libs.hpp"
@@ -88,7 +89,7 @@ static std::atomic<bool> s_replayWorkerEnabled{false};
 // A deferred recording session JS owns, one per file that opted into deferred.
 // The file imports through it, exactly one renderer attaches to replay it, and
 // either side may be destroyed first, so the two unbind each other.
-class WebGL2DeferredSession : public cmd::DeferredSession
+class WebGL2DeferredSession : public cmd::DeferredSession, public WebXRSession
 {
 public:
     // Device free: the attaching renderer holds the first ore context that
@@ -127,6 +128,8 @@ public:
     // recorder routes it as a foreign image. Defined below WebGL2Factory.
     rcp<RenderImage> decodeImage(Span<const uint8_t> bytes) override;
     bool decodesLaneImages() const override { return true; }
+
+    cmd::DeferredSession& xrRecorder() override { return *this; }
 
 private:
     // Same routing as decodeImage, so the pixels upload at first draw.
@@ -1316,6 +1319,39 @@ public:
 private:
 #if defined(RIVE_CANVAS) && defined(RIVE_ORE)
     void deferredFlush();
+
+public:
+    // The session layer's framebuffer and each view's x, y, width and height
+    // in it. Set at the top of every XR frame.
+    void setXRTarget(uint32_t framebuffer, emscripten::val viewports)
+    {
+        m_xrFramebuffer = framebuffer;
+        m_xrViewports = emscripten::convertJSArrayToNumberVector<int>(viewports);
+    }
+    bool inXR() const { return m_session != nullptr && m_session->inXR(); }
+    gpu::RenderCanvas* xrEye(uint32_t slot)
+    {
+        return inXR() ? m_xr.eye(m_renderContext.get(), *m_session, slot) : nullptr;
+    }
+    rcp<ore::TextureView> xrDepth(uint32_t slot)
+    {
+        if (!inXR())
+        {
+            return nullptr;
+        }
+        return slot == kXRLayersSlot ? xrLayers(true)
+                                     : m_xr.depth(m_renderContext.get(), *m_session, slot);
+    }
+    // The output after the eyes: both, as one image.
+    static constexpr uint32_t kXRLayersSlot = 2;
+    rcp<ore::TextureView> xrLayers(bool depth)
+    {
+        return inXR() ? m_xr.layers(m_renderContext.get(), *m_session, depth) : nullptr;
+    }
+
+private:
+    // Lays the panel into each view, then copies the views to the session.
+    void presentXR(uint32_t drawn, bool held);
 #endif
 
     // A WebGL2 buffer becomes its synchronized GL buffer; anything else passes.
@@ -1495,6 +1531,14 @@ private:
     uint64_t m_screenTarget = 0;
     cmd::DeferredInlineHost m_host;
     Renderer* m_target = nullptr;
+
+    WebXRImages m_xr;
+    // Draws a view into the session's framebuffer, with an empty vertex
+    // array to draw it from.
+    GLuint m_xrCopyProgram = 0;
+    GLuint m_xrCopyVertexArray = 0;
+    GLuint m_xrFramebuffer = 0;
+    std::vector<int> m_xrViewports;
 #endif
 #ifdef RIVE_WEBGL2_REPLAY_WORKER
     bool m_onReplayWorker = false;
@@ -1677,6 +1721,22 @@ public:
         HostFrameSink::endCanvasContent();
     }
 
+    gpu::RenderTarget* outputRenderTarget(uint32_t slot) override
+    {
+        gpu::RenderCanvas* eye = m_renderer->xrEye(slot);
+        return eye != nullptr ? eye->renderTarget() : nullptr;
+    }
+
+    rcp<ore::TextureView> outputColorView(uint32_t slot) override
+    {
+        return slot == WebGL2Renderer::kXRLayersSlot ? m_renderer->xrLayers(false) : nullptr;
+    }
+
+    rcp<ore::TextureView> outputDepthView(uint32_t slot) override
+    {
+        return m_renderer->xrDepth(slot);
+    }
+
     // A WebGL2RenderImage is no RiveRenderImage until prep() uploads it to
     // this context. Null while the browser is still decoding.
     RenderImage* prepForeignImage(RenderImage* image) override
@@ -1821,8 +1881,128 @@ void WebGL2Renderer::deferredFlush()
                          m_host.doClear(),
                          m_host.clearColor(),
                          m_host.replayOre());
-    m_host.replayInline(sink,
-                        [this] { m_renderContext->flush({.renderTarget = m_renderTarget.get()}); });
+    // In a WebXR session the canvas is not shown, so the 2D content goes to
+    // the panel's image and the views go to the session.
+    const bool xr = inXR();
+    const bool replayed = m_host.replayInline(sink, [this, xr] {
+        m_renderContext->flush({.renderTarget = xr ? m_xr.panel(m_renderContext.get(),
+                                                                *m_session->xr(),
+                                                                m_renderTarget->width(),
+                                                                m_renderTarget->height())
+                                                   : m_renderTarget.get()});
+    });
+    if (xr && replayed)
+    {
+        presentXR(m_host.replayer().replayedOutputs(), m_host.replayer().outputsHeld());
+    }
+}
+
+void WebGL2Renderer::presentXR(uint32_t drawn, bool held)
+{
+    const uint32_t count = m_session->xr()->viewCount();
+    // A multiview pass drew both eyes into one image: each layer goes to its
+    // eye, which the panel is laid into and the session shown from.
+    if ((drawn & (1u << kXRLayersSlot)) != 0)
+    {
+        ore::Context* ore = m_renderContext->getOreContext();
+        rcp<ore::TextureView> layers = xrLayers(false);
+        for (uint32_t i = 0; i < count && layers != nullptr; i++)
+        {
+            gpu::RenderCanvas* eye = xrEye(i);
+            if (eye != nullptr && ore->copyLayerToCanvas(layers->texture(), i, eye))
+            {
+                drawn |= 1u << i;
+            }
+        }
+        renderContextGL()->invalidateGLState();
+    }
+    const bool laid = m_xr.layPanel(
+        m_renderContext.get(),
+        *m_session,
+        drawn,
+        held,
+        [this](RenderContext::FrameDescriptor& frame) {
+            // As the screen's frame: MSAA where the context has no pixel
+            // local storage.
+            if (!m_renderContext->platformFeatures().supportsRasterOrderingMode &&
+                !m_renderContext->platformFeatures().supportsAtomicMode)
+            {
+                frame.msaaSampleCount = 4;
+            }
+        },
+        [this](gpu::RenderTarget* target) { m_renderContext->flush({.renderTarget = target}); });
+    if (!laid || m_xrViewports.size() < count * 4)
+    {
+        return;
+    }
+    // The session's framebuffer is bottom up and multisampled, which refuses a
+    // flipping copy, so each view is drawn in turned over.
+    if (m_xrCopyProgram == 0)
+    {
+        static const char* kVertex = "#version 300 es\n"
+                                     "out vec2 uv;\n"
+                                     "void main() {\n"
+                                     "  vec2 p = vec2(float((gl_VertexID << 1) & 2),\n"
+                                     "                float(gl_VertexID & 2));\n"
+                                     "  uv = vec2(p.x, 1.0 - p.y);\n"
+                                     "  gl_Position = vec4(p * 2.0 - 1.0, 0.0, 1.0);\n"
+                                     "}\n";
+        static const char* kFragment = "#version 300 es\n"
+                                       // Medium cannot place a texel of an eye's width.
+                                       "precision highp float;\n"
+                                       "uniform sampler2D image;\n"
+                                       "in vec2 uv;\n"
+                                       "out vec4 color;\n"
+                                       "void main() { color = texture(image, uv); }\n";
+        auto compile = [](GLenum type, const char* source) {
+            const GLuint shader = glCreateShader(type);
+            glShaderSource(shader, 1, &source, nullptr);
+            glCompileShader(shader);
+            return shader;
+        };
+        const GLuint vertex = compile(GL_VERTEX_SHADER, kVertex);
+        const GLuint fragment = compile(GL_FRAGMENT_SHADER, kFragment);
+        m_xrCopyProgram = glCreateProgram();
+        glAttachShader(m_xrCopyProgram, vertex);
+        glAttachShader(m_xrCopyProgram, fragment);
+        glLinkProgram(m_xrCopyProgram);
+        GLint linked = 0;
+        glGetProgramiv(m_xrCopyProgram, GL_LINK_STATUS, &linked);
+        if (!linked)
+        {
+            fprintf(stderr, "rive: the program that shows XR views failed to link\n");
+        }
+        glDeleteShader(vertex);
+        glDeleteShader(fragment);
+        glGenVertexArrays(1, &m_xrCopyVertexArray);
+    }
+    glBindFramebuffer(GL_FRAMEBUFFER, m_xrFramebuffer);
+    glDisable(GL_DEPTH_TEST);
+    glDisable(GL_STENCIL_TEST);
+    glDisable(GL_SCISSOR_TEST);
+    glDisable(GL_CULL_FACE);
+    glDisable(GL_BLEND);
+    glColorMask(true, true, true, true);
+    glUseProgram(m_xrCopyProgram);
+    glBindVertexArray(m_xrCopyVertexArray);
+    glActiveTexture(GL_TEXTURE0);
+    glUniform1i(glGetUniformLocation(m_xrCopyProgram, "image"), 0);
+    for (uint32_t i = 0; i < count; i++)
+    {
+        auto* target = lite_rtti_cast<TextureRenderTargetGL*>(
+            static_cast<RenderTargetGL*>(m_xr.drawnEye(i)->renderTarget()));
+        if (target == nullptr)
+        {
+            continue;
+        }
+        const int* viewport = m_xrViewports.data() + i * 4;
+        glViewport(viewport[0], viewport[1], viewport[2], viewport[3]);
+        glBindTexture(GL_TEXTURE_2D, target->externalTextureID());
+        glDrawArrays(GL_TRIANGLES, 0, 3);
+    }
+    glBindVertexArray(0);
+    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    renderContextGL()->invalidateGLState();
 }
 
 #ifdef RIVE_WEBGL2_REPLAY_WORKER
@@ -2612,6 +2792,7 @@ EMSCRIPTEN_BINDINGS(RiveWASM_WebGL2)
         .function("setInkbleed", &WebGL2Renderer::setInkbleed)
         .function("contextLost", &WebGL2Renderer::contextLost)
 #if defined(RIVE_CANVAS) && defined(RIVE_ORE)
+        .function("setXRTarget", &WebGL2Renderer::setXRTarget)
         .function("attachSession", &WebGL2Renderer::attachSession, allow_raw_pointers())
         .function("detachSession", &WebGL2Renderer::detachSession)
         .function("deferredActive", &WebGL2Renderer::deferredActive)
@@ -2627,8 +2808,9 @@ EMSCRIPTEN_BINDINGS(RiveWASM_WebGL2)
 #if defined(RIVE_CANVAS) && defined(RIVE_ORE)
     // Deferred resources are Factory resources, so JS can hand the session
     // straight to load()/decode*() wherever a factory is expected.
-    class_<WebGL2DeferredSession, base<Factory>>("DeferredSession")
-        .function("recordedThisFrame", &sessionRecordedThisFrame, allow_raw_pointers());
+    bindWebXRSession<WebGL2DeferredSession>(
+        class_<WebGL2DeferredSession, base<Factory>>("DeferredSession")
+            .function("recordedThisFrame", &sessionRecordedThisFrame, allow_raw_pointers()));
     function("makeDeferredSession", &makeDeferredSession, allow_raw_pointers());
 #endif
 #ifdef RIVE_WEBGL2_REPLAY_WORKER

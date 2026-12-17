@@ -906,6 +906,9 @@ EMSCRIPTEN_BINDINGS(RiveWASM)
                       return self.advance(seconds);
                   }),
                   allow_raw_pointers())
+        .function("xrDraw", optional_override([](rive::ArtboardInstance& self) { self.xrDraw(); }))
+        .function("xrSessionChanged",
+                  optional_override([](rive::ArtboardInstance& self) { self.xrSessionChanged(); }))
         .function("draw",
                   optional_override([](rive::ArtboardInstance& self, rive::Renderer* renderer) {
                       return self.draw(renderer);

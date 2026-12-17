@@ -155,6 +155,9 @@ async function riveViewportMustFitTarget(device) {
 async function requestDeviceWithout(gpu, excludedFeature) {
   const adapter = await gpu["requestAdapter"]({
     "powerPreference": "high-performance",
+    // So a WebXR session can show what the device draws, where the page
+    // asked for one before loading (RuntimeLoader.setXRCompatible).
+    "xrCompatible": !!Module["riveXRCompatible"],
   });
   if (!adapter) {
     throw new Error("Rive: no WebGPU adapter is available");
@@ -293,6 +296,10 @@ Module["onRuntimeInitialized"] = function () {
       renderer["setInkbleed"](true);
     }
     renderer._canvas = canvas;
+    // For a WebXR session: the device its layer is made on.
+    renderer["xrDevice"] = function () {
+      return device;
+    };
     renderer._onCanvasSizeLimited = onCanvasSizeLimited;
     renderer._width = canvas.width;
     renderer._height = canvas.height;

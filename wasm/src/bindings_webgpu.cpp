@@ -16,6 +16,7 @@
 #include "rive/renderer/cmd/deferred_host.hpp"
 #include "rive/renderer/ore/layer_mask_compositor.hpp"
 #include "rive/renderer/ore/ore_context.hpp"
+#include "web_xr_host.hpp"
 #endif
 
 #ifdef RIVE_CANVAS
@@ -57,7 +58,7 @@ using namespace rive::gpu;
 // webgpu_renderer.js holds the module's load until the device arrives.
 EM_JS_DEPS(riveWebGPUDevice, "$addRunDependency,$removeRunDependency");
 // Images upload straight from the browser's bitmaps.
-EM_JS_DEPS(riveWebGPUImages, "$WebGPU");
+EM_JS_DEPS(riveWebGPUImages, "$WebGPU,$Emval");
 
 class WebGPURenderer;
 
@@ -133,7 +134,7 @@ static bool onReplayWorkerThread()
 // A deferred recording session JS owns, one per file that opted into deferred.
 // Unlike WebGL2, the canvas texture is a real WebGPU texture, so scripts get
 // it as their target instead of falling back to an offscreen canvas.
-class WebGPUDeferredSession : public cmd::DeferredSession
+class WebGPUDeferredSession : public cmd::DeferredSession, public WebXRSession
 {
 public:
     // Scripts load their shader variant at import, before a renderer
@@ -163,6 +164,7 @@ public:
     // it too unless a page renderer holds this session.
     rcp<RenderImage> decodeImage(Span<const uint8_t> bytes) override;
     bool decodesLaneImages() const override { return true; }
+    cmd::DeferredSession& xrRecorder() override { return *this; }
 
 private:
     // Made by the immediate factory too, so the image holds its pixels until
@@ -1464,12 +1466,26 @@ public:
     void resetReplay() { m_host.replayer().reset(); }
 #endif
 
+    bool inXR() const { return m_session != nullptr && m_session->inXR(); }
+    gpu::RenderCanvas* xrEye(uint32_t slot)
+    {
+        return inXR() ? m_xr.eye(m_renderContext.get(), *m_session, slot) : nullptr;
+    }
+    rcp<ore::TextureView> xrDepth(uint32_t slot)
+    {
+        return inXR() ? m_xr.depth(m_renderContext.get(), *m_session, slot) : nullptr;
+    }
+    // A view's image as the page's GPUTexture, for it to draw into the WebXR
+    // session's own. Null until the view has one.
+    emscripten::val xrEyeTexture(uint32_t slot);
+
 private:
     void deferredFlush();
 
     WebGPUDeferredSession* m_session = nullptr;
     uint64_t m_screenTarget = 0;
     cmd::DeferredInlineHost m_host;
+    WebXRImages m_xr;
 #ifdef RIVE_WEBGPU_REPLAY_WORKER
     bool m_onReplayWorker = false;
 #endif
@@ -1805,6 +1821,17 @@ public:
         return m_renderer;
     }
 
+    gpu::RenderTarget* outputRenderTarget(uint32_t slot) override
+    {
+        gpu::RenderCanvas* eye = m_renderer->xrEye(slot);
+        return eye != nullptr ? eye->renderTarget() : nullptr;
+    }
+
+    rcp<ore::TextureView> outputDepthView(uint32_t slot) override
+    {
+        return m_renderer->xrDepth(slot);
+    }
+
     RenderImage* prepForeignImage(RenderImage* image) override
     {
         const RenderImage* prepared = image;
@@ -1894,9 +1921,40 @@ void WebGPURenderer::deferredFlush()
                          m_host.doClear(),
                          m_host.clearColor(),
                          m_host.replayOre());
-    m_host.replayInline(sink, [this] { flushToTarget(); });
+    // In a WebXR session the canvas is not shown, so the 2D content goes to
+    // the panel's image and the views go to the session.
+    const bool xr = inXR();
+    const bool replayed = m_host.replayInline(sink, [this, xr] {
+        flushTo(xr ? m_xr.panel(m_renderContext.get(), *m_session->xr(), m_width, m_height)
+                   : screenRenderTarget());
+    });
+    if (xr && replayed)
+    {
+        m_xr.layPanel(
+            m_renderContext.get(),
+            *m_session,
+            m_host.replayer().replayedOutputs(),
+            m_host.replayer().outputsHeld(),
+            [this](RenderContext::FrameDescriptor& frame) { applyFrameMode(frame); },
+            [this](gpu::RenderTarget* target) { flushTo(target); });
+    }
     // Script passes recorded even when nothing reached the screen.
     submit();
+}
+
+EM_JS(emscripten::EM_VAL, xr_texture_object, (WGPUTexture texture), {
+    return Emval.toHandle(WebGPU.getJsObject(texture));
+});
+
+emscripten::val WebGPURenderer::xrEyeTexture(uint32_t slot)
+{
+    gpu::RenderCanvas* eye = m_xr.drawnEye(slot);
+    if (eye == nullptr || !eye->isBacked())
+    {
+        return emscripten::val::null();
+    }
+    auto* target = static_cast<RenderTargetWebGPU*>(eye->renderTarget());
+    return emscripten::val::take_ownership(xr_texture_object(target->targetTexture().Get()));
 }
 
 rcp<RenderImage> WebGPUDeferredSession::decodeImage(Span<const uint8_t> bytes)
@@ -2463,6 +2521,7 @@ EMSCRIPTEN_BINDINGS(RiveWASM_WebGPU)
         .function("attachSession", &WebGPURenderer::attachSession, allow_raw_pointers())
         .function("detachSession", &WebGPURenderer::detachSession)
         .function("deferredActive", &WebGPURenderer::deferredActive)
+        .function("xrEyeTexture", &WebGPURenderer::xrEyeTexture)
 #endif
         .function("restoreClipRect", &WebGPURenderer::restoreClipRect);
     class_<RenderImage>("RenderImage")
@@ -2471,8 +2530,9 @@ EMSCRIPTEN_BINDINGS(RiveWASM_WebGPU)
         .allow_subclass<WebGPURenderImageWrapper>("RenderImageWrapper");
 
 #if defined(RIVE_CANVAS) && defined(RIVE_ORE)
-    class_<WebGPUDeferredSession, base<Factory>>("DeferredSession")
-        .function("recordedThisFrame", &sessionRecordedThisFrame, allow_raw_pointers());
+    bindWebXRSession<WebGPUDeferredSession>(
+        class_<WebGPUDeferredSession, base<Factory>>("DeferredSession")
+            .function("recordedThisFrame", &sessionRecordedThisFrame, allow_raw_pointers()));
     function("makeDeferredSession", &makeDeferredSession, allow_raw_pointers());
 #endif
 #ifdef RIVE_WEBGPU_REPLAY_WORKER
