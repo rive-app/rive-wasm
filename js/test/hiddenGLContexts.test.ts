@@ -12,7 +12,28 @@ const CHROME_METAL: GPU = {
   device: "ANGLE (Apple, ANGLE Metal Renderer: Apple M1, Unspecified Version)",
   pls: false,
 };
-const PLS: GPU = { vendor: "Google Inc. (NVIDIA)", device: "ANGLE (D3D11)", pls: true };
+// Pixel local storage is only used on Apple silicon Macs.
+const APPLE_SILICON_PLS: GPU = { ...CHROME_METAL, pls: true };
+const NOT_APPLE_SILICON_PLS: [string, GPU][] = [
+  ["Windows", { vendor: "Google Inc. (NVIDIA)", device: "ANGLE (D3D11)", pls: true }],
+  [
+    "Intel Mac",
+    {
+      vendor: "Google Inc. (Intel)",
+      device: "ANGLE (Intel, ANGLE Metal Renderer: Intel(R) Iris(TM) Plus Graphics, Unspecified Version)",
+      pls: true,
+    },
+  ],
+  [
+    "Mali",
+    {
+      vendor: "Google Inc. (ARM)",
+      device: "ANGLE (ARM, Mali-G78, OpenGL ES 3.2)",
+      pls: true,
+    },
+  ],
+];
+const PLS_EXTENSION = "WEBGL_shader_pixel_local_storage";
 const MSAA: GPU = { vendor: "Mozilla", device: "Mozilla", pls: false };
 
 interface FakeContext {
@@ -26,6 +47,7 @@ interface FakeContext {
 }
 
 let contexts: FakeContext[];
+let requestedExtensions: string[];
 let maxLiveHidden: number;
 let domCanvases: Set<HTMLCanvasElement>;
 
@@ -36,6 +58,7 @@ const liveHidden = () => hidden().filter(live).length;
 // Creates after the first `maxContexts` webgl contexts return null.
 function installFakeWebGL(gpu: GPU, maxContexts = Infinity) {
   contexts = [];
+  requestedExtensions = [];
   maxLiveHidden = 0;
   domCanvases = new Set();
   const byCanvas = new Map<HTMLCanvasElement, unknown>();
@@ -74,6 +97,7 @@ function installFakeWebGL(gpu: GPU, maxContexts = Infinity) {
           return 4096;
         },
         getExtension(name: string) {
+          requestedExtensions.push(name);
           switch (name) {
             case "WEBGL_shader_pixel_local_storage":
               return gpu.pls ? {} : null;
@@ -196,7 +220,7 @@ describe("webgl2 build: shared offscreen context", () => {
 
   test.each([
     ["Chrome on Metal", CHROME_METAL],
-    ["pixel local storage", PLS],
+    ["pixel local storage", APPLE_SILICON_PLS],
   ])("releases the MSAA probe when dropping MSAA (%s)", (_, gpu) => {
     init(gpu);
     for (let i = 0; i < 3; i++) {
@@ -221,6 +245,32 @@ describe("webgl2 build: shared offscreen context", () => {
     expect(dom).toHaveLength(3);
     expect(dom.every(live)).toBe(true);
     expect(dom.every((c) => !c.antialias)).toBe(true);
+  });
+
+  test("requests pixel local storage on Apple silicon", () => {
+    init(APPLE_SILICON_PLS);
+    Module.makeRenderer(domCanvas(), false);
+
+    expect(requestedExtensions).toContain(PLS_EXTENSION);
+  });
+
+  test.each(NOT_APPLE_SILICON_PLS)(
+    "never requests pixel local storage elsewhere (%s)",
+    (_, gpu) => {
+      init(gpu);
+      Module.makeRenderer(domCanvas(), false);
+      Module.makeRenderer(domCanvas(), true);
+
+      expect(requestedExtensions).not.toContain(PLS_EXTENSION);
+    },
+  );
+
+  test("keeps MSAA on Windows even when pixel local storage is available", () => {
+    init(NOT_APPLE_SILICON_PLS[0][1]);
+    Module.makeRenderer(domCanvas(), false);
+
+    const dom = contexts.filter((c) => domCanvases.has(c.canvas));
+    expect(dom.every((c) => c.antialias)).toBe(true);
   });
 
   test("holds no hidden context or renderer without useOffscreenRenderer", () => {
@@ -295,7 +345,7 @@ describe("canvas build: WebGL2 atlas context", () => {
 
   test.each([
     ["Chrome on Metal", CHROME_METAL],
-    ["pixel local storage", PLS],
+    ["pixel local storage", APPLE_SILICON_PLS],
   ])("releases the MSAA probe when dropping MSAA (%s)", (_, gpu) => {
     init(gpu);
     const errors = jest.spyOn(console, "error").mockImplementation(() => {});
@@ -312,6 +362,34 @@ describe("canvas build: WebGL2 atlas context", () => {
     expect(renderer._gl).toBe(atlas);
     expect(api.getWebGL2Renderer()).toBe(renderer);
     expect(errors).not.toHaveBeenCalled();
+  });
+
+  test("requests pixel local storage on Apple silicon", () => {
+    init(APPLE_SILICON_PLS);
+    jest.spyOn(console, "error").mockImplementation(() => {});
+    api.getWebGL2Renderer();
+
+    expect(requestedExtensions).toContain(PLS_EXTENSION);
+  });
+
+  test.each(NOT_APPLE_SILICON_PLS)(
+    "never requests pixel local storage elsewhere (%s)",
+    (_, gpu) => {
+      init(gpu);
+      jest.spyOn(console, "error").mockImplementation(() => {});
+      api.getWebGL2Renderer();
+
+      expect(requestedExtensions).not.toContain(PLS_EXTENSION);
+    },
+  );
+
+  test("keeps MSAA on Windows even when pixel local storage is available", () => {
+    init(NOT_APPLE_SILICON_PLS[0][1]);
+    api.getWebGL2Renderer();
+
+    expect(hidden()).toHaveLength(1);
+    expect(hidden()[0].antialias).toBe(true);
+    expect(contexts.every(live)).toBe(true);
   });
 
   test("keeps the first context when MSAA stays on", () => {

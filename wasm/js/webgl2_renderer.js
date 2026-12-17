@@ -17,13 +17,12 @@ function riveContextAttributes(enableMSAA, inkbleed, xr) {
   };
 }
 
-// Whether the renderer will use PLS on this context. Skipped on all Mali to
-// match isMali in render_context_gl_impl.cpp (rive-wasm#455).
+// Whether the renderer will use PLS on this context. Only Apple silicon Macs.
 function riveHasPixelLocalStorage(gl) {
   const webglDebugInfo = gl.getExtension("WEBGL_debug_renderer_info");
   if (
-    webglDebugInfo &&
-    String(gl.getParameter(webglDebugInfo.UNMASKED_RENDERER_WEBGL)).includes("Mali")
+    !webglDebugInfo ||
+    !String(gl.getParameter(webglDebugInfo.UNMASKED_RENDERER_WEBGL)).includes("ANGLE (Apple,")
   ) {
     return false;
   }

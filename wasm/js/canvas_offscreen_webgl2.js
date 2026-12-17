@@ -15,12 +15,13 @@ function scratchTransform() {
   return _scratchTransform;
 }
 
-// Whether the renderer will use PLS on this context. Skipped on all Mali to
-// match isMali in render_context_gl_impl.cpp (rive-wasm#455). Duplicated from
-// webgl2_renderer.js, which ships in a different build.
+// Whether the renderer will use PLS on this context. Only Apple silicon Macs.
 function _hasPixelLocalStorage(gl) {
   const debugInfo = gl.getExtension("WEBGL_debug_renderer_info");
-  if (debugInfo && String(gl.getParameter(debugInfo.UNMASKED_RENDERER_WEBGL)).includes("Mali")) {
+  if (
+    !debugInfo ||
+    !String(gl.getParameter(debugInfo.UNMASKED_RENDERER_WEBGL)).includes("ANGLE (Apple,")
+  ) {
     return false;
   }
   return Boolean(gl.getExtension("WEBGL_shader_pixel_local_storage"));
