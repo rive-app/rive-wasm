@@ -23,7 +23,7 @@ if _OPTIONS['wasm_threads'] then
 end
 
 RIVE_RUNTIME_DIR = os.isdir('../../runtime') and '../../runtime' or './submodules/rive-runtime'
-dofile(RIVE_RUNTIME_DIR .. '/premake5_v2.lua')
+dofile(RIVE_RUNTIME_DIR .. '/premake5.lua')
 
 RIVE_PLS_DIR = os.isdir('../../runtime/renderer') and '../../runtime/renderer'
     or './submodules/rive-runtime/renderer'
