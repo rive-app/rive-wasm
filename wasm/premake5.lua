@@ -253,6 +253,14 @@ do
                 RIVE_RUNTIME_DIR .. '/src/wasm/web/rive_scripting_pre.js'
             ),
         })
+        if _OPTIONS['with_rive_tools'] then
+            -- The page side of the ops only a build with tools has.
+            linkoptions({
+                '--pre-js ' .. path.getabsolute(
+                    RIVE_RUNTIME_DIR .. '/src/wasm/web/rive_scripting_tools_pre.js'
+                ),
+            })
+        end
         if _OPTIONS['wasm_threads'] then
             -- Script audio plays on a worklet the build carries, so a page
             -- serves nothing beside the runtime for it.

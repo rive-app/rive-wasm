@@ -142,6 +142,9 @@ PREMAKE_FLAGS+="--scripts=$RUNTIME_DIR/build "
 BUNDLES=()
 if [[ "$PREMAKE_FLAGS" == *scripting_vm=both* ]]; then
     BUNDLES+=(rive_scripting_pre.js rive_audio_worklet_pre.js)
+    if [[ "$PREMAKE_FLAGS" == *with_rive_tools* ]]; then
+        BUNDLES+=(rive_scripting_tools_pre.js)
+    fi
 fi
 if [[ "$PREMAKE_FLAGS" == *wasm_threads* ]]; then
     BUNDLES+=(rive_threads_pre.js rive_scene_pre.js rive_scene_extern.js)
