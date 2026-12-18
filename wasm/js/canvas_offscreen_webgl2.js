@@ -1,9 +1,9 @@
 let _webGL2Renderer = null;
 let _webGL2RendererInitialized = false;
 
-// This is set if the WebGL context is lost and prevents further WebGL rendering. Note
-// that we don't support recovery.
-let _contextLost = false;
+// Whether the atlas context uses MSAA, settled when the first renderer is made, so a
+// replacement after a context loss is made without probing again.
+let _enableMSAA = null;
 
 // Reused to avoid per-frame allocations.
 let _scratchTransform = null;
@@ -51,12 +51,17 @@ function _createWebGL2Renderer(enableMSAA) {
     return null;
   }
 
-  // Not calling preventDefault() leaves the context unrestorable, which is what we want.
+  // The lost context is never restored. The renderer is released instead, and the
+  // next draw that needs WebGL2 makes a new one on a new context.
   const onContextLost = function () {
-    if (!_contextLost) {
-      _contextLost = true;
-      console.error("WebGL context lost. Draws that rely on the WebGL2 renderer will be dropped.");
+    const renderer = _webGL2Renderer;
+    if (!renderer || renderer._canvas !== canvas) {
+      return;
     }
+    console.warn("WebGL context lost. The WebGL2 renderer will be recreated on the next draw.");
+    _webGL2Renderer = null;
+    _webGL2RendererInitialized = false;
+    _destroyWebGL2Renderer(renderer);
   };
   canvas.addEventListener("webglcontextlost", onContextLost);
 
@@ -89,6 +94,9 @@ function _createWebGL2Renderer(enableMSAA) {
 // Unhooked first so the loss doesn't disable WebGL2.
 function _loseHiddenContext(canvas, gl, onContextLost) {
   canvas.removeEventListener("webglcontextlost", onContextLost);
+  if (gl.isContextLost()) {
+    return;
+  }
   const ext = gl.getExtension("WEBGL_lose_context");
   ext && ext["loseContext"]();
 }
@@ -117,13 +125,15 @@ function _shouldDropMSAA(renderer) {
 
 // Returns the renderer that draws the atlas, or null if WebGL2 isn't available.
 function getWebGL2Renderer() {
-  if (_contextLost) {
-    return null;
-  }
   if (_webGL2RendererInitialized) {
     return _webGL2Renderer;
   }
   _webGL2RendererInitialized = true;
+
+  if (_enableMSAA !== null) {
+    _webGL2Renderer = _createWebGL2Renderer(_enableMSAA);
+    return _webGL2Renderer;
+  }
 
   let renderer = _createWebGL2Renderer(/* enableMSAA = */ true);
   if (!renderer) {
@@ -131,7 +141,8 @@ function getWebGL2Renderer() {
     return null;
   }
 
-  if (_shouldDropMSAA(renderer)) {
+  _enableMSAA = !_shouldDropMSAA(renderer);
+  if (!_enableMSAA) {
     // We can't modify MSAA settings after creation, so create a new context without
     // MSAA if it's disabled.
     _destroyWebGL2Renderer(renderer);
@@ -225,7 +236,7 @@ class WebGL2OffscreenBackend {
   }
 
   canvas() {
-    return _contextLost || !_webGL2Renderer ? null : _webGL2Renderer._canvas;
+    return _webGL2Renderer ? _webGL2Renderer._canvas : null;
   }
 
   makeRivePathBuilder(fillRule) {

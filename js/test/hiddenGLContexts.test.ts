@@ -400,13 +400,45 @@ describe("canvas build: WebGL2 atlas context", () => {
     expect(contexts.every(live)).toBe(true);
   });
 
-  test("a real loss of the atlas context still disables WebGL2", () => {
-    init(CHROME_METAL);
-    jest.spyOn(console, "error").mockImplementation(() => {});
-    const renderer = api.getWebGL2Renderer();
+  // What the browser does when it takes the context away.
+  function loseForReal(renderer: any) {
+    renderer._gl.lost = true;
     renderer._canvas.dispatchEvent(new Event("webglcontextlost"));
+  }
 
-    expect(api.getWebGL2Renderer()).toBeNull();
+  test.each([
+    ["MSAA dropped", CHROME_METAL, false],
+    ["MSAA kept", MSAA, true],
+  ])("recreates the renderer after a real loss of the atlas context (%s)", (_, gpu, antialias) => {
+    init(gpu);
+    jest.spyOn(console, "warn").mockImplementation(() => {});
+    const lost = api.getWebGL2Renderer();
+    const before = hidden().length;
+    loseForReal(lost);
+
+    // The lost renderer and its context are released right away.
+    expect(natives.at(-1)!.nativeDelete).toHaveBeenCalledTimes(1);
+    expect(GL.pinned()).toEqual([]);
+
+    const renderer = api.getWebGL2Renderer();
+    expect(renderer).not.toBeNull();
+    expect(renderer).not.toBe(lost);
+    // One new context, made with the settled MSAA choice and no second probe.
+    expect(hidden()).toHaveLength(before + 1);
+    expect(renderer._gl.antialias).toBe(antialias);
+    expect(GL.pinned()).toEqual([renderer._gl]);
+    expect(api.getWebGL2Renderer()).toBe(renderer);
+  });
+
+  test("recovers from every loss, not just the first", () => {
+    init(MSAA);
+    jest.spyOn(console, "warn").mockImplementation(() => {});
+    for (let i = 0; i < 3; i++) {
+      loseForReal(api.getWebGL2Renderer());
+    }
+    const renderer = api.getWebGL2Renderer();
+    expect(renderer._gl.lost).toBe(false);
+    expect(liveHidden()).toBe(1);
   });
 
   test("releases the context when the native renderer fails", () => {
