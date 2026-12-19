@@ -10,6 +10,8 @@ const mockAlignment = {};
 const renderer = {};
 
 const mockMat2D = {
+  xx: 2,
+  yy: 2,
   invert: jest.fn(),
   delete: jest.fn(),
 };
@@ -65,6 +67,7 @@ interface ListenerOptions {
   isTouchScrollEnabled?: boolean;
   dispatchPointerExit?: boolean;
   enableMultiTouch?: boolean;
+  enablePointerLock?: boolean;
   stateMachineCount?: number;
 }
 
@@ -74,6 +77,7 @@ const registerRiveListeners = ({
   isTouchScrollEnabled,
   dispatchPointerExit,
   enableMultiTouch,
+  enablePointerLock,
   isTextProxyFocused,
   summonKeyboard,
 }: ListenerOptions = {}) => {
@@ -88,6 +92,7 @@ const registerRiveListeners = ({
     isTouchScrollEnabled,
     dispatchPointerExit,
     enableMultiTouch,
+    enablePointerLock,
     advanceAndDrain: mockAdvanceAndDrain,
     summonKeyboard,
     isTextProxyFocused,
@@ -97,6 +102,7 @@ const registerRiveListeners = ({
 const createCanvasAndRiveListeners = (options: ListenerOptions = {}) => {
   const { stateMachineCount = 1 } = options;
   canvas = document.createElement("canvas") as HTMLCanvasElement;
+  document.body.replaceChildren(canvas);
   canvas.width = 500;
   canvas.height = 500;
   canvas.style.width = "500px";
@@ -113,6 +119,11 @@ const createCanvasAndRiveListeners = (options: ListenerOptions = {}) => {
         pointerScroll: jest.fn(() => 1),
         hasScrollLatch: jest.fn(() => false),
         cancelScroll: jest.fn(),
+        canLockPointer: jest.fn(),
+        pointerLockWanted: jest.fn(() => -1),
+        pointerLockChanged: jest.fn(),
+        pointerMoveRelative: jest.fn(),
+        deviceScale: jest.fn(),
         advanceAndApply: jest.fn(),
       }) as unknown as rc.StateMachineInstance,
   );
@@ -1168,6 +1179,200 @@ test("cleanup stops forwarding the wheel", (): void => {
 
   expect(mockStateMachines[0].pointerScroll).not.toBeCalled();
   expect(event.defaultPrevented).toBe(false);
+});
+
+// #endregion
+
+// #region pointer lock
+
+// jsdom has no Pointer Lock API, so these stand in for the browser's.
+let lockedElement: Element | null = null;
+const requestPointerLock = jest.fn(() => Promise.resolve());
+
+const setLocked = (element: Element | null) => {
+  lockedElement = element;
+  document.dispatchEvent(new Event("pointerlockchange"));
+};
+
+const lockedMove = (movementX: number, movementY: number) => {
+  const event = new MouseEvent("mousemove", { clientX: 100, clientY: 100 });
+  Object.defineProperty(event, "movementX", { value: movementX });
+  Object.defineProperty(event, "movementY", { value: movementY });
+  canvas.dispatchEvent(event);
+};
+
+const wantLock = (index = 0) =>
+  (mockStateMachines[index].pointerLockWanted as jest.Mock).mockReturnValue(0);
+
+const createLockingCanvas = (options: ListenerOptions = {}) => {
+  cleanupRiveListenersFunction?.();
+  lockedElement = null;
+  requestPointerLock.mockClear();
+  Object.defineProperty(HTMLCanvasElement.prototype, "requestPointerLock", {
+    configurable: true,
+    value: requestPointerLock,
+  });
+  Object.defineProperty(document, "pointerLockElement", {
+    configurable: true,
+    get: () => lockedElement,
+  });
+  document.exitPointerLock = jest.fn(() => setLocked(null));
+  createCanvasAndRiveListeners({ enablePointerLock: true, ...options });
+};
+
+test("the option turns the lock off", (): void => {
+  createLockingCanvas({ enablePointerLock: false });
+  wantLock();
+
+  canvas.dispatchEvent(new MouseEvent("mousemove"));
+
+  expect(mockStateMachines[0].canLockPointer).not.toBeCalled();
+  expect(requestPointerLock).not.toBeCalled();
+});
+
+test("a state machine that wants the lock gets the canvas locked", (): void => {
+  createLockingCanvas();
+  expect(mockStateMachines[0].canLockPointer).toBeCalledWith(true);
+
+  canvas.dispatchEvent(new MouseEvent("mousemove"));
+  expect(requestPointerLock).not.toBeCalled();
+
+  wantLock();
+  canvas.dispatchEvent(new MouseEvent("mousemove"));
+  expect(requestPointerLock).toHaveBeenCalledTimes(1);
+
+  setLocked(canvas);
+  expect(mockStateMachines[0].pointerLockChanged).toBeCalledWith(true);
+});
+
+test("a locked mouse reports how far it went, not where it is", (): void => {
+  createLockingCanvas();
+  wantLock();
+  canvas.dispatchEvent(new MouseEvent("mousemove"));
+  setLocked(canvas);
+  (mockStateMachines[0].pointerMove as jest.Mock).mockClear();
+
+  lockedMove(12, -7);
+
+  expect(mockStateMachines[0].pointerMove).not.toBeCalled();
+  expect(mockStateMachines[0].pointerMoveRelative).toBeCalledWith(12, -7, 0);
+});
+
+test("the state machines hear the scale they are drawn at once", (): void => {
+  canvas.dispatchEvent(new MouseEvent("mousemove"));
+  canvas.dispatchEvent(new MouseEvent("mousemove"));
+
+  expect(mockStateMachines[0].deviceScale).toHaveBeenCalledTimes(1);
+  expect(mockStateMachines[0].deviceScale).toBeCalledWith(
+    2 * window.devicePixelRatio,
+    2 * window.devicePixelRatio,
+  );
+});
+
+test("the lock is given back once the state machine stops wanting it", (): void => {
+  createLockingCanvas();
+  wantLock();
+  canvas.dispatchEvent(new MouseEvent("mousemove"));
+  setLocked(canvas);
+
+  (mockStateMachines[0].pointerLockWanted as jest.Mock).mockReturnValue(-1);
+  canvas.dispatchEvent(new MouseEvent("mouseup"));
+
+  expect(document.exitPointerLock).toHaveBeenCalledTimes(1);
+  // The state machine gave the lock up itself, so it isn't told again.
+  expect(mockStateMachines[0].pointerLockChanged).not.toBeCalledWith(false);
+});
+
+test("a lock granted after the ask ended is given straight back", (): void => {
+  createLockingCanvas();
+  wantLock();
+  canvas.dispatchEvent(new MouseEvent("mousemove"));
+  (mockStateMachines[0].pointerLockWanted as jest.Mock).mockReturnValue(-1);
+  canvas.dispatchEvent(new MouseEvent("mouseup"));
+  expect(document.exitPointerLock).not.toBeCalled();
+
+  setLocked(canvas);
+
+  expect(document.exitPointerLock).toHaveBeenCalledTimes(1);
+  expect(mockStateMachines[0].pointerLockChanged).not.toBeCalledWith(true);
+});
+
+test("cleanup gives the lock back", (): void => {
+  createLockingCanvas();
+  wantLock();
+  canvas.dispatchEvent(new MouseEvent("mousemove"));
+  setLocked(canvas);
+
+  cleanupRiveListenersFunction?.();
+  cleanupRiveListenersFunction = null;
+
+  expect(document.exitPointerLock).toHaveBeenCalledTimes(1);
+  expect(mockStateMachines[0].pointerLockChanged).toHaveBeenLastCalledWith(
+    false,
+  );
+});
+
+test("a lock granted after cleanup is given straight back", (): void => {
+  createLockingCanvas();
+  wantLock();
+  canvas.dispatchEvent(new MouseEvent("mousemove"));
+
+  cleanupRiveListenersFunction?.();
+  cleanupRiveListenersFunction = null;
+  setLocked(canvas);
+
+  expect(document.exitPointerLock).toHaveBeenCalledTimes(1);
+});
+
+test("an ask refused after cleanup leaves later locks alone", (): void => {
+  createLockingCanvas();
+  wantLock();
+  canvas.dispatchEvent(new MouseEvent("mousemove"));
+
+  cleanupRiveListenersFunction?.();
+  cleanupRiveListenersFunction = null;
+  document.dispatchEvent(new Event("pointerlockerror"));
+  setLocked(canvas);
+
+  expect(document.exitPointerLock).not.toBeCalled();
+});
+
+test("a lock the browser takes away is reported", (): void => {
+  createLockingCanvas();
+  wantLock();
+  canvas.dispatchEvent(new MouseEvent("mousemove"));
+  setLocked(canvas);
+
+  setLocked(null);
+
+  expect(mockStateMachines[0].pointerLockChanged).toHaveBeenLastCalledWith(
+    false,
+  );
+});
+
+test("a refused lock is reported", (): void => {
+  createLockingCanvas();
+  wantLock();
+  canvas.dispatchEvent(new MouseEvent("mousemove"));
+
+  document.dispatchEvent(new Event("pointerlockerror"));
+
+  expect(mockStateMachines[0].pointerLockChanged).toBeCalledWith(false);
+});
+
+test("a touch can't be locked, so its ask is refused", (): void => {
+  createLockingCanvas();
+  wantLock();
+
+  canvas.dispatchEvent(
+    new TouchEvent("touchmove", {
+      touches: [mockTouchPoint],
+      changedTouches: [mockTouchPoint],
+    }),
+  );
+
+  expect(requestPointerLock).not.toBeCalled();
+  expect(mockStateMachines[0].pointerLockChanged).toBeCalledWith(false);
 });
 
 // #endregion

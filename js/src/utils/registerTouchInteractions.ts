@@ -19,6 +19,7 @@ export interface TouchInteractionsParams {
   isTouchScrollEnabled?: boolean;
   dispatchPointerExit?: boolean;
   enableMultiTouch?: boolean;
+  enablePointerLock?: boolean;
   layoutScaleFactor?: number;
   // Handles advancing the state machine and draining events/view model property callbacks, applicable to certain pointer interactions
   // pointerDown: the drain runs inside touchstart/mousedown
@@ -46,6 +47,10 @@ interface CanvasTouchState {
   primaryTouchId: number | null;
   // Whether the last mouse press was a right press that Rive took
   secondaryPressTaken: boolean;
+  // The state machine the canvas's pointer lock was asked for; null when none
+  lockOwner: rc.StateMachineInstance | null;
+  // Whether the browser has yet to answer that ask
+  lockPending: boolean;
 }
 
 /**
@@ -186,6 +191,7 @@ export const registerTouchInteractions = ({
   isTouchScrollEnabled = false,
   dispatchPointerExit = true,
   enableMultiTouch = false,
+  enablePointerLock = true,
   layoutScaleFactor = 1.0,
   advanceAndDrain,
   wake,
@@ -241,9 +247,118 @@ export const registerTouchInteractions = ({
     touches: new Map(),
     primaryTouchId: null,
     secondaryPressTaken: false,
+    lockOwner: null,
+    lockPending: false,
   };
   touchStateByCanvas.set(canvas, _touchState);
   const _activeTouches = _touchState.touches;
+
+  const lockCanvas =
+    enablePointerLock && "requestPointerLock" in canvas ? canvas : null;
+  // Inside a shadow root the document names the host as the locked element.
+  const isPointerLocked = () =>
+    lockCanvas !== null &&
+    (lockCanvas.getRootNode() as Document | ShadowRoot).pointerLockElement ===
+      lockCanvas;
+  if (lockCanvas) {
+    for (const stateMachine of stateMachines) {
+      stateMachine.canLockPointer(true);
+    }
+  }
+  // A lock the browser granted after the last registration let go of it.
+  if (isPointerLocked()) {
+    document.exitPointerLock();
+  }
+
+  const endPointerLock = () => {
+    const owner = _touchState.lockOwner;
+    _touchState.lockOwner = null;
+    _touchState.lockPending = false;
+    owner?.pointerLockChanged(false);
+  };
+
+  /**
+   * Brings the canvas's pointer lock in line with what the state machines
+   * want. Run inside a pointer handler, as the browser grants the lock only
+   * to a user gesture, and only a mouse can be locked.
+   */
+  const syncPointerLock = (fromMouse: boolean) => {
+    if (!lockCanvas) {
+      return;
+    }
+    const owner = _touchState.lockOwner;
+    if (owner) {
+      if (owner.pointerLockWanted() < 0) {
+        _touchState.lockOwner = null;
+        if (isPointerLocked()) {
+          document.exitPointerLock();
+        }
+      }
+      return;
+    }
+    const wanting = stateMachines.find((sm) => sm.pointerLockWanted() >= 0);
+    if (!wanting) {
+      return;
+    }
+    if (!fromMouse) {
+      wanting.pointerLockChanged(false);
+      return;
+    }
+    _touchState.lockOwner = wanting;
+    _touchState.lockPending = true;
+    // Older browsers return nothing and report a refusal as pointerlockerror.
+    Promise.resolve(lockCanvas.requestPointerLock()).catch(() => {
+      if (_touchState.lockOwner === wanting) {
+        endPointerLock();
+      }
+    });
+  };
+
+  // Another element's failed ask fires this on the document too.
+  const pointerLockErrorCallback = () => {
+    if (_touchState.lockPending) {
+      endPointerLock();
+    }
+  };
+
+  const pointerLockChangeCallback = () => {
+    if (isPointerLocked()) {
+      _touchState.lockPending = false;
+      if (_touchState.lockOwner) {
+        _touchState.lockOwner.pointerLockChanged(true);
+      } else {
+        // The ask ended before the browser granted it.
+        document.exitPointerLock();
+      }
+    } else {
+      // Escape, a lost focus or the browser took the lock away.
+      endPointerLock();
+    }
+    advanceAndDrain(0);
+  };
+
+  /**
+   * A locked pointer stays put and reports only how far it went, which goes
+   * to the state machine that holds the lock.
+   */
+  const lockedMoveCallback = (event: MouseEvent) => {
+    const owner = _touchState.lockOwner;
+    if (!owner) {
+      return;
+    }
+    const boundingRect = lockCanvas!.getBoundingClientRect();
+    // Mapping both ends of the move keeps only the scale of the fit.
+    const [from, to] = mapToArtboard(boundingRect, [
+      { clientX: boundingRect.left, clientY: boundingRect.top },
+      {
+        clientX: boundingRect.left + event.movementX,
+        clientY: boundingRect.top + event.movementY,
+      },
+    ]);
+    owner.pointerMoveRelative(to.x - from.x, to.y - from.y, 0);
+    syncPointerLock(true);
+    wake?.();
+  };
 
   /**
    * A finger can lift while no listeners are registered (after stop(), say),
@@ -275,6 +390,26 @@ export const registerTouchInteractions = ({
   };
 
   /**
+   * Tells the state machines how many device pixels an Artboard unit is drawn
+   * at, which scripts need to read a pointer's movement on screen.
+   */
+  let _deviceScaleX = 0;
+  let _deviceScaleY = 0;
+  const reportDeviceScale = (cssScaleX: number, cssScaleY: number) => {
+    const pixelRatio = window.devicePixelRatio || 1;
+    const x = cssScaleX * pixelRatio;
+    const y = cssScaleY * pixelRatio;
+    if (x === _deviceScaleX && y === _deviceScaleY) {
+      return;
+    }
+    _deviceScaleX = x;
+    _deviceScaleY = y;
+    for (const stateMachine of stateMachines) {
+      stateMachine.deviceScale(x, y);
+    }
+  };
+
+  /**
    * Maps client-space points into Artboard space through the fit and alignment
    * of the canvas.
    */
@@ -296,6 +431,7 @@ export const registerTouchInteractions = ({
     );
     const invertedMatrix = new rive.Mat2D();
     forwardMatrix.invert(invertedMatrix);
+    reportDeviceScale(forwardMatrix.xx, forwardMatrix.yy);
 
     const mapped = points.map(({ clientX, clientY }) => {
       const canvasX = clientX - boundingRect.left;
@@ -317,6 +453,15 @@ export const registerTouchInteractions = ({
   };
 
   const processEventCallback = (event: MouseEvent | TouchEvent) => {
+    if (event.type === "mousemove" && isPointerLocked()) {
+      lockedMoveCallback(event as MouseEvent);
+      return;
+    }
+    dispatchPointerEvent(event);
+    syncPointerLock(event instanceof MouseEvent);
+  };
+
+  const dispatchPointerEvent = (event: MouseEvent | TouchEvent) => {
     // Exit early out of all synthetic mouse events
     // https://stackoverflow.com/questions/9656990/how-to-prevent-simulated-mouse-events-in-mobile-browsers
     // https://stackoverflow.com/questions/25572070/javascript-touchend-versus-click-dilemma
@@ -724,6 +869,10 @@ export const registerTouchInteractions = ({
   canvas.addEventListener("contextmenu", contextMenuCallback);
   // Not passive, or preventDefault could not keep the page from scrolling.
   canvas.addEventListener("wheel", wheelCallback, { passive: false });
+  if (lockCanvas) {
+    document.addEventListener("pointerlockchange", pointerLockChangeCallback);
+    document.addEventListener("pointerlockerror", pointerLockErrorCallback);
+  }
   return () => {
     canvas.removeEventListener("mouseover", callback);
     canvas.removeEventListener("mouseout", callback);
@@ -736,5 +885,32 @@ export const registerTouchInteractions = ({
     canvas.removeEventListener("touchcancel", touchCancelCallback);
     canvas.removeEventListener("contextmenu", contextMenuCallback);
     canvas.removeEventListener("wheel", wheelCallback);
+    if (lockCanvas) {
+      document.removeEventListener(
+        "pointerlockchange",
+        pointerLockChangeCallback,
+      );
+      document.removeEventListener(
+        "pointerlockerror",
+        pointerLockErrorCallback,
+      );
+      // Nothing is left to hear the lock end, so it ends here.
+      if (isPointerLocked()) {
+        document.exitPointerLock();
+      } else if (_touchState.lockPending) {
+        // The browser has yet to answer the ask this teardown gives up on.
+        const answered = () => {
+          document.removeEventListener("pointerlockchange", answered);
+          document.removeEventListener("pointerlockerror", answered);
+          if (isPointerLocked()) {
+            document.exitPointerLock();
+          }
+        };
+        document.addEventListener("pointerlockchange", answered);
+        document.addEventListener("pointerlockerror", answered);
+      }
+      // Last, so an owner that is already deleted can't keep the cursor.
+      endPointerLock();
+    }
   };
 };

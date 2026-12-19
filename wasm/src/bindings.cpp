@@ -1268,6 +1268,28 @@ EMSCRIPTEN_BINDINGS(RiveWASM)
             optional_override([](rive::StateMachineInstance& self, double x, double y, int id) {
                 self.pointerExit(rive::Vec2D((float)x, (float)y), id);
             }))
+        .function("canLockPointer",
+                  optional_override([](rive::StateMachineInstance& self, bool value) {
+                      self.canLockPointer(value);
+                  }))
+        .function("pointerLockWanted",
+                  optional_override([](rive::StateMachineInstance& self) -> int {
+                      auto state = self.pointerLockState();
+                      return state.wanted ? state.pointerId : -1;
+                  }))
+        .function("pointerLockChanged",
+                  optional_override([](rive::StateMachineInstance& self, bool locked) {
+                      self.pointerLockChanged(locked);
+                  }))
+        .function(
+            "pointerMoveRelative",
+            optional_override([](rive::StateMachineInstance& self, double dx, double dy, int id) {
+                self.pointerMoveRelative(rive::Vec2D((float)dx, (float)dy), 0, id);
+            }))
+        .function("deviceScale",
+                  optional_override([](rive::StateMachineInstance& self, double x, double y) {
+                      self.deviceScale(rive::Vec2D((float)x, (float)y));
+                  }))
         .function("pointerScroll",
                   optional_override([](rive::StateMachineInstance& self,
                                        double x,

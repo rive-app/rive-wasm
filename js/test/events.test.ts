@@ -73,6 +73,38 @@ test("Statemachines have pointer events", async () => {
   //  file.delete();  // todo: need to expose delete() on file
 });
 
+test("A locking drag asks the host for the pointer", async () => {
+  const runtime = await rive.RuntimeLoader.awaitInstance();
+  // A knob at (80, 80), 120 by 60, whose drag listener locks the pointer.
+  const file = await runtime.load(
+    new Uint8Array(loadFile("assets/pointer_lock_drag.riv")),
+  );
+  const ab = file.artboardByIndex(0);
+  const smi = new runtime.StateMachineInstance(ab.stateMachineByIndex(0), ab);
+  smi.advanceAndApply(0);
+
+  smi.pointerDown(100, 90, 2);
+  smi.pointerMove(110, 90, 2);
+  expect(smi.pointerLockWanted()).toBe(-1);
+  smi.pointerUp(110, 90, 2);
+
+  smi.canLockPointer(true);
+  smi.pointerDown(100, 90, 2);
+  smi.pointerMove(110, 90, 2);
+  expect(smi.pointerLockWanted()).toBe(2);
+
+  smi.pointerLockChanged(true);
+  smi.deviceScale(2, 2);
+  smi.pointerMoveRelative(900, 0, 2);
+  expect(smi.pointerLockWanted()).toBe(2);
+
+  smi.pointerUp(100, 90, 2);
+  expect(smi.pointerLockWanted()).toBe(-1);
+
+  smi.delete();
+  ab.delete();
+});
+
 testWith("layout")("Statemachines take wheel scrolling", async () => {
   const runtime = await rive.RuntimeLoader.awaitInstance();
   const file = await runtime.load(

@@ -1706,6 +1706,11 @@ export interface RiveParameters {
    */
   enableMultiTouch?: boolean;
   /**
+   * Set to false to keep a drag listener or script from locking the pointer through the browser's
+   * Pointer Lock API
+   */
+  enablePointerLock?: boolean;
+  /**
    * Enum with drawing options for optimizations
    */
   drawingOptions?: DrawOptimizationOptions;
@@ -2580,6 +2585,8 @@ export class Rive {
   // Allow all pointers to be passed to the runtime
   private enableMultiTouch = false;
 
+  private enablePointerLock = true;
+
   // Allow the runtime to automatically load assets hosted in Rive's runtime.
   private enableRiveAssetCDN = true;
 
@@ -2748,6 +2755,7 @@ export class Rive {
         ? params.dispatchPointerExit
         : this.dispatchPointerExit;
     this.enableMultiTouch = !!params.enableMultiTouch;
+    this.enablePointerLock = params.enablePointerLock !== false;
     this.drawOptimization = params.drawingOptions ?? this.drawOptimization;
     this._enableSettling = !!params.enableSettling;
     if (this._enableSettling) {
@@ -3106,6 +3114,7 @@ export class Rive {
         isTouchScrollEnabled: touchScrollEnabledOption,
         dispatchPointerExit: dispatchPointerExit,
         enableMultiTouch: enableMultiTouch,
+        enablePointerLock: this.enablePointerLock,
         layoutScaleFactor: this._layout.layoutScaleFactor,
         advanceAndDrain: this.advanceAndDrainForPointer.bind(this),
         wake: this.wake.bind(this),
@@ -4568,11 +4577,12 @@ export class Rive {
     }
     this.warnIfLinearAnimationNames(names, "stop");
     // If there is no artboard, this.animator will be undefined
-    if (this.animator) {
-      this.animator.stop(names);
-    }
+    // Before the state machines go, as a held pointer lock is theirs to lose.
     if (this.eventCleanup) {
       this.eventCleanup();
+    }
+    if (this.animator) {
+      this.animator.stop(names);
     }
     this.cleanupKeyboardInteractions();
     this.cleanupSemantics();

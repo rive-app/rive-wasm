@@ -1289,6 +1289,33 @@ export declare class StateMachineInstance {
    */
   pointerExit(x: number, y: number, id: number): void;
   /**
+   * Says the host can lock the pointer. Until then a drag or script that asks for the lock is
+   * refused.
+   */
+  canLockPointer(value: boolean): void;
+  /**
+   * The id of the pointer a drag or script wants locked, or -1. Poll it after pointer events and
+   * answer with pointerLockChanged.
+   */
+  pointerLockWanted(): number;
+  /**
+   * Answers pointerLockWanted, or says the platform took the lock away.
+   */
+  pointerLockChanged(locked: boolean): void;
+  /**
+   * Moves a locked pointer.
+   *
+   * @param dx - Horizontal move in Artboard space
+   * @param dy - Vertical move in Artboard space
+   * @param id - Pointer id
+   */
+  pointerMoveRelative(dx: number, dy: number, id: number): void;
+  /**
+   * Says how many device pixels an Artboard unit is drawn at on each axis, which scripts need to
+   * read a pointer's movement on screen.
+   */
+  deviceScale(x: number, y: number): void;
+  /**
    * Notifies the state machine of indirect scroll input (a mouse wheel, or a trackpad gesture the
    * platform already classified as a scroll) at the given coordinate in Artboard space. Direct
    * touch scrolling stays on the pointer path.
