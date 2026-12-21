@@ -111,6 +111,10 @@ In this project, it references the local version of `@rive-app/canvas-advanced-s
 
 The C++ code is formatted using ClangFormat. The JS code is formatted using Prettier. Configuration files are included for both. VSCode will pick them up directly if you have the Prettier and ClangFormat extensions installed.
 
+### Doc comments
+
+Every export of the high-level API needs a JSDoc comment: they ship in the published types and show up in editor hovers. See [js/docs/jsdoc.md](js/docs/jsdoc.md) for how to write them.
+
 ### Testing
 
 We also have a suite of unit tests against the high-level API. When adding or changing functionality, add a test in the `js/test/rive.test.ts` or other similar test file in the same directory if necessary.

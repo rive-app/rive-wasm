@@ -101,22 +101,32 @@ export function checkStateOf(flags: number): SemanticCheckState {
 }
 
 /**
- * Controls when the instance builds semantic trees and accessibility overlays.
+ * When an instance builds semantic trees and the accessibility overlay.
  *
  * - `disabled`: no semantics work.
- * - `enabled`: semantics and overlay are active immediately after load.
+ * - `enabled`: semantics and the overlay are active as soon as the file loads.
+ *
+ * @experimental
  */
 export const SemanticMode = {
   Disabled: "disabled",
   Enabled: "enabled",
 } as const;
 
+/**
+ * One of the {@link SemanticMode} values.
+ *
+ * @experimental
+ */
 export type SemanticMode = (typeof SemanticMode)[keyof typeof SemanticMode];
 
+/**
+ * Options for the accessibility overlay.
+ *
+ * @experimental
+ */
 export interface RiveSemanticsOptions {
-  /**
-   * aria-label for the semantic DOM container element
-   */
+  /** The `aria-label` of the overlay's container element. */
   riveCanvasLabel?: string;
 }
 

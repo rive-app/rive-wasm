@@ -1,13 +1,19 @@
 import * as rc from "../rive_advanced.mjs";
 import { RuntimeLoader } from "../runtimeLoader";
 
-/** @experimental Options for {@link RiveFont.setFallbackFontFetch}. */
+/**
+ * Options for {@link RiveFont.setFallbackFontFetch}.
+ *
+ * @experimental
+ */
 export interface FallbackFontFetchOptions {
   /**
    * Where fonts are fetched from, with `{family}` standing for the name of
    * one of our `@rive-app` packages: a font family such as `noto-sans-jp`,
    * or `noto-index`, which lists the families. The URL is of a folder
-   * holding what that package does. Omitted is those packages on jsDelivr.
+   * holding what that package does.
+   *
+   * @defaultValue `https://cdn.jsdelivr.net/npm/@rive-app/{family}@1`
    */
   url?: string;
 }

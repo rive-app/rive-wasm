@@ -5,7 +5,10 @@ import packageData from "package.json";
 // Set by the bundler: true only in @rive-app/webgpu.
 declare const RIVE_NEEDS_WEBGPU: boolean | undefined;
 
-// Callback type when looking for a runtime instance
+/**
+ * A callback for {@link RuntimeLoader.getInstance}, called with the runtime
+ * once it has loaded.
+ */
 export type RuntimeCallback = (rive: rc.RiveCanvas) => void;
 
 // A module with a shared memory, an atomic load and a SIMD constant.
@@ -18,9 +21,11 @@ const threadsProbe = new Uint8Array([
 ]);
 
 /**
- * @experimental Why {@link RuntimeLoader.threadsRefusal} says no threads.
- * `notIsolated`: the browser could isolate this context but didn't (headers,
- * framing or policy). `isolationUnsupported`: the browser can't isolate any.
+ * Why {@link RuntimeLoader.threadsRefusal} says no threads. `notIsolated`:
+ * the browser could isolate this context but didn't (headers, framing or
+ * policy). `isolationUnsupported`: the browser can't isolate any.
+ *
+ * @experimental
  */
 export type ThreadsRefusal =
   | "noThreadedBuild"
@@ -61,43 +66,51 @@ function pageThreadsRefusal(): ThreadsRefusal | null {
 }
 
 /**
- * @experimental Options for {@link RuntimeLoader.setScriptFetch}. Requests
- * sent from this page, or through the reference proxy page, never carry
- * cookies or other credentials, a referrer or the HTTP cache, and redirects
- * fail with "policy". A proxy page of your own decides these itself. Either
- * way, the runtime allows only https: URLs on public hosts, and checks the
- * URL a response came from against `allowedHosts`.
+ * Options for {@link RuntimeLoader.setScriptFetch}. Requests sent from this
+ * page, or through the reference proxy page, never carry cookies or other
+ * credentials, a referrer or the HTTP cache, and redirects fail with
+ * "policy". A proxy page of your own decides these itself. Either way, the
+ * runtime allows only https: URLs on public hosts, and checks the URL a
+ * response came from against `allowedHosts`.
+ *
+ * @experimental
  */
 export interface ScriptFetchOptions {
   /**
-   * URL of a script fetch proxy page, hosted on a cookie-less domain, that
-   * accepts this page's origin. It loads in a hidden iframe added to the
-   * page's `<body>`. Requests then leave from the proxy's origin
-   * under its CSP. On a cross origin isolated page, the proxy page must be
-   * served with `Cross-Origin-Embedder-Policy: require-corp` and
+   * The URL of a script fetch proxy page, hosted on a cookie-less domain,
+   * that accepts this page's origin. It loads in a hidden iframe added to the
+   * page's `<body>`. Requests then leave from the proxy's origin under its
+   * CSP. On a cross origin isolated page, the proxy page must be served with
+   * `Cross-Origin-Embedder-Policy: require-corp` and
    * `Cross-Origin-Resource-Policy: cross-origin`. Without it, requests leave
    * from this page with `fetch()`.
    */
   proxyUrl?: string;
   /**
-   * Hosts scripts may fetch from: exact (`"api.example.com"`), any subdomain
-   * (`"*.example.com"`, which doesn't match `"example.com"`) or any host
-   * (`"*"`). Omitted is `["*"]`; empty allows none. This page's own host is
-   * only allowed when named, e.g. `["*", "www.example.com"]`.
+   * The hosts scripts may fetch from: exact (`"api.example.com"`), any
+   * subdomain (`"*.example.com"`, which doesn't match `"example.com"`) or any
+   * host (`"*"`). Empty allows none. This page's own host is only allowed
+   * when named, for example `["*", "www.example.com"]`.
+   *
+   * @defaultValue `["*"]`
    */
   allowedHosts?: string[];
   /**
-   * Largest response body a script may read whole, in bytes. 0 keeps the
-   * default of 16 MiB. Such bodies are held in the runtime's memory, several
-   * at once, so allow no more than the page can spare: running out can stop
-   * the runtime. A body a script reads as it arrives has no limit, except
-   * through a proxy page, which hands bodies over whole.
+   * The largest response body a script may read whole, in bytes. 0 keeps the
+   * default. Such bodies are held in the runtime's memory, several at once,
+   * so allow no more than the page can spare: running out can stop the
+   * runtime. A body a script reads as it arrives has no limit, except through
+   * a proxy page, which hands bodies over whole.
+   *
+   * @defaultValue 16 MiB
    */
   maxResponseBytes?: number;
 }
 
 /**
- * @experimental Options for {@link RuntimeLoader.setCloud}.
+ * Options for {@link RuntimeLoader.setCloud}.
+ *
+ * @experimental
  */
 export interface CloudOptions {
   /**
@@ -105,14 +118,15 @@ export interface CloudOptions {
    * with no query, fragment or credentials.
    */
   url: string;
-  /** The namespace's ID. */
+  /** The ID of the Rive Cloud namespace scripts reach. */
   namespace: string;
   /**
-   * @experimental Where a script's `Identity.signIn("rive")` sends the player
-   * to sign in: Rive's authorize URL, `https://api.rive.app/oauth2/v1/auth`
-   * unless this names another, such as UAT's
-   * `https://api.uat.rive.app/oauth2/v1/auth`. The page leaves for it and
-   * comes back with a code the runtime's next hello carries.
+   * Where a script's `Identity.signIn("rive")` sends the player to sign in,
+   * such as UAT's `https://api.uat.rive.app/oauth2/v1/auth`. The page leaves
+   * for it and comes back with a code the runtime's next hello carries.
+   *
+   * @defaultValue `https://api.rive.app/oauth2/v1/auth`
+   * @experimental
    */
   signInUrl?: string;
 }
@@ -176,8 +190,10 @@ const checkProxyUrl = (proxyUrl: string): void => {
   }
 };
 
-// Runtime singleton; use getInstance to provide a callback that returns the
-// Rive runtime
+/**
+ * Loads the Rive runtime's wasm once per page and hands it out. Configure it
+ * with its static setters before the first file loads.
+ */
 export class RuntimeLoader {
   // Singleton helpers
   private static runtime: rc.RiveCanvas;
@@ -238,8 +254,10 @@ export class RuntimeLoader {
   private constructor() {}
 
   /**
-   * When true, performance.mark / performance.measure entries are emitted for
-   * WASM initialization.
+   * When true, emits `performance.mark` and `performance.measure` entries for
+   * loading the wasm.
+   *
+   * @defaultValue false
    */
   public static enablePerfMarks: boolean = false;
 
@@ -263,6 +281,14 @@ export class RuntimeLoader {
   private static systemLanguages: readonly string[] | null = null;
   private static listeningForLanguageChange = false;
 
+  /**
+   * Sets the languages that text falls back with when its own font has no
+   * shape for a character, most preferred first.
+   *
+   * @param languages - The language tags, or `null` to follow
+   *   `navigator.languages`, including when the browser's change.
+   * @see {@link RiveFont.setSystemLanguages}
+   */
   public static setSystemLanguages(languages: readonly string[] | null): void {
     RuntimeLoader.systemLanguages = languages;
     RuntimeLoader.applySystemLanguages();
@@ -481,7 +507,12 @@ export class RuntimeLoader {
       });
   }
 
-  // Provides a runtime instance via a callback
+  /**
+   * Loads the runtime if it hasn't started loading, and calls back with it.
+   *
+   * @param callback - Called with the runtime once it has loaded.
+   * @param onError - Called if the wasm fails to load.
+   */
   public static getInstance(callback: RuntimeCallback, onError?: (error: Error) => void): void {
     // If it's not loading, start loading runtime
     if (!RuntimeLoader.isLoading) {
@@ -498,7 +529,12 @@ export class RuntimeLoader {
     }
   }
 
-  // Provides a runtime instance via a promise; rejects if WASM fails to load.
+  /**
+   * Loads the runtime if it hasn't started loading.
+   *
+   * @returns The runtime, once it has loaded. Rejects if the wasm fails to
+   *   load.
+   */
   public static awaitInstance(): Promise<rc.RiveCanvas> {
     return new Promise<rc.RiveCanvas>((resolve, reject) =>
       RuntimeLoader.getInstance(resolve, reject),
@@ -528,27 +564,37 @@ export class RuntimeLoader {
     });
   }
 
-  // Manually sets the wasm url
+  /**
+   * Sets the URL the runtime fetches its `.wasm` file from, instead of the
+   * unpkg CDN. Call it before the first file loads.
+   *
+   * @param url - The URL of the `.wasm` file.
+   *
+   * @example
+   * ```ts
+   * RuntimeLoader.setWasmUrl("/static/rive.wasm");
+   * ```
+   */
   public static setWasmUrl(url: string): void {
     RuntimeLoader.wasmURL = url;
   }
 
-  // Gets the current wasm url
+  /** The URL the runtime fetches its `.wasm` file from. */
   public static getWasmUrl(): string {
     return RuntimeLoader.wasmURL;
   }
 
   /**
-   * Sets the URL used as a fallback when the primary WASM URL fails to load.
-   * Pass `null` to disable the fallback entirely.
+   * Sets the URL to try when the `.wasm` file fails to load from the main
+   * URL. Defaults to the jsdelivr CDN, in the packages that ship a fallback.
    *
-   * Defaults to pulling from the jsdelivr CDN.
+   * @param url - The fallback URL, or `null` to turn the fallback off.
    */
   public static setWasmFallbackUrl(url: string | null): void {
     RuntimeLoader.wasmFallbackURL = url;
   }
 
-  // Gets the current fallback wasm url (null means fallback is disabled)
+  /** The fallback `.wasm` URL, or `null` when the fallback is off. */
   public static getWasmFallbackUrl(): string | null {
     return RuntimeLoader.wasmFallbackURL;
   }
@@ -556,25 +602,26 @@ export class RuntimeLoader {
   /**
    * Sets the URL of the threaded build's wasm, which
    * `@rive-app/webgl2-threads` and `@rive-app/webgpu` load on a cross origin
-   * isolated page. Pass
-   * `null` to always load the build without threads. Other packages have no
-   * threaded build and ignore it.
+   * isolated page. Defaults to the unpkg CDN. Other packages have no threaded
+   * build and ignore it.
    *
-   * Defaults to pulling from the unpkg CDN.
+   * @param url - The URL, or `null` to always load the build without threads.
    */
   public static setWasmThreadsUrl(url: string | null): void {
     RuntimeLoader.wasmThreadsURL = url;
   }
 
-  // Gets the threaded build's wasm url (null means threads are off)
+  /** The threaded build's wasm URL, or `null` when threads are off. */
   public static getWasmThreadsUrl(): string | null {
     return RuntimeLoader.wasmThreadsURL;
   }
 
   /**
-   * @experimental Why this page doesn't run the threaded build, or null when
-   * it does. Before load, what the loader would do with the current settings;
-   * after, what it did. Never loads or logs.
+   * Why this page doesn't run the threaded build, or `null` when it does.
+   * Before load, what the loader would do with the current settings; after,
+   * what it did. Never loads or logs.
+   *
+   * @experimental
    */
   public static threadsRefusal(): ThreadsRefusal | null {
     return RuntimeLoader.threadsOutcome === undefined
@@ -584,17 +631,21 @@ export class RuntimeLoader {
 
   /**
    * Sets how many parts a script's parallel call gets on a page that runs
-   * the threaded build, the page's thread and one worker thread for each
-   * other part. 1 turns parallel calls off, and null leaves the runtime's
-   * default of one part per core, up to 8. Set it before the first file
-   * loads.
+   * the threaded build: the page's thread, and one worker thread for each
+   * other part. Set it before the first file loads.
+   *
+   * @param parts - The number of parts. 1 turns parallel calls off, and
+   *   `null` keeps the runtime's default of one part per core, up to 8.
    */
   public static setParallelParts(parts: number | null): void {
     RuntimeLoader.parallelParts = parts;
     RuntimeLoader.applyParallelParts();
   }
 
-  // Gets the parts set with setParallelParts (null means the default)
+  /**
+   * The parts set with {@link RuntimeLoader.setParallelParts}, or `null` for
+   * the default.
+   */
   public static getParallelParts(): number | null {
     return RuntimeLoader.parallelParts;
   }
@@ -611,59 +662,65 @@ export class RuntimeLoader {
   }
 
   /**
-   * @experimental When the threaded build loads, instances with
-   * `enableGPUCanvas` hand their canvas to one worker that replays every
-   * instance's frames while the page records the next ones. Pass `false`
-   * before the runtime loads to keep replay on the page's thread, or `true`
-   * to use the worker; a single instance can opt out with
-   * `useReplayWorker: false`. Pages where the browser cannot draw on a
-   * transferred canvas stay on the page's thread regardless.
+   * Sets whether the threaded build replays frames on a worker. When it does,
+   * instances with `enableGPUCanvas` hand their canvas to one worker that
+   * replays every instance's frames while the page records the next ones. A
+   * single instance can opt out with
+   * {@link RiveParameters.useReplayWorker}. Pages where the browser can't
+   * draw on a transferred canvas stay on the page's thread regardless. True
+   * by default on `@rive-app/webgl2-threads`, false on `@rive-app/webgpu`.
    *
-   * True by default on `@rive-app/webgl2-threads`, false on
-   * `@rive-app/webgpu`.
+   * @param enabled - `true` to use the worker, `false` to keep replay on the
+   *   page's thread. Set it before the runtime loads.
+   * @experimental
    */
   public static setReplayWorker(enabled: boolean): void {
     RuntimeLoader.replayWorker = enabled;
   }
 
   /**
-   * @experimental `@rive-app/webgpu` only. Asks for a WebGPU device a WebXR
-   * session can show, which `enterXR` needs. Has to be set before the runtime
-   * loads, since the device is requested then. An instance or file made with
+   * `@rive-app/webgpu` only. Asks for a WebGPU device a WebXR session can
+   * show, which `enterXR` needs. Has to be set before the runtime loads,
+   * since the device is requested then. An instance or file made with
    * `xr: true` sets it, so call this only when the first one on the page is
    * made without it.
+   *
+   * @param enabled - Whether to ask for an XR-compatible device.
+   * @experimental
    */
   public static setXRCompatible(enabled: boolean): void {
     RuntimeLoader.xrCompatible = enabled;
   }
 
-  // Gets whether a threaded runtime may replay on a worker
+  /** Whether the threaded build may replay frames on a worker. */
   public static getReplayWorker(): boolean {
     return RuntimeLoader.replayWorker;
   }
 
   /**
-   * @experimental Lets scripts in Rive files call `fetch()`. Pass `true` or
-   * options to enable it for every file on the page, `false` to disable it.
-   * Only `@rive-app/webgl2`, `@rive-app/webgl2-threads`, and
+   * Lets scripts in Rive files call `fetch()`, for every file on the page.
+   * Off by default. Only `@rive-app/webgl2`, `@rive-app/webgl2-threads` and
    * `@rive-app/webgpu` have it; elsewhere this warns once and does nothing.
    *
-   * Enabling it lets any script in any file this page loads send what it
-   * can read to the hosts it may reach. Limit them with `allowedHosts`.
-   * Scripts can't fetch this page's own host unless `allowedHosts` names it.
+   * Turning it on lets any script in any file this page loads send what it
+   * can read to the hosts it may reach. Limit them with
+   * {@link ScriptFetchOptions.allowedHosts}. Scripts can't fetch this page's
+   * own host unless `allowedHosts` names it.
    *
    * Each call replaces the previous options, and any option left out goes
-   * back to its default (an omitted `allowedHosts` allows every host). To
-   * change one option, spread the current ones:
+   * back to its default: an omitted `allowedHosts` allows every host. To
+   * change one option, spread the current ones, as in the example.
    *
+   * @param options - `true` or options to turn it on, `false` to turn it off.
+   *
+   * @example
    * ```ts
    * RuntimeLoader.setScriptFetch({
    *   ...RuntimeLoader.getScriptFetch(),
    *   maxResponseBytes: 32 * 1024 * 1024,
    * });
    * ```
-   *
-   * Disabled by default.
+   * @experimental
    */
   public static setScriptFetch(options: ScriptFetchOptions | boolean): void {
     if (options === true) {
@@ -695,7 +752,7 @@ export class RuntimeLoader {
     RuntimeLoader.applyScriptFetch();
   }
 
-  // Gets the script fetch options (null means disabled)
+  /** A copy of the script fetch options, or `null` while it's off. */
   public static getScriptFetch(): ScriptFetchOptions | null {
     const options = RuntimeLoader.scriptFetch;
     return options
@@ -730,19 +787,19 @@ export class RuntimeLoader {
   }
 
   /**
-   * @experimental Lets scripts in Rive files use `rive/cloud`, which talks to
-   * a Rive Cloud namespace as this browser's player, or turns it off with
-   * `null`. Scripts get no other network access from this: that is
-   * {@link RuntimeLoader.setScriptFetch}. Only scripts on the page's main
-   * thread can reach Cloud, and only in `@rive-app/webgl2`,
-   * `@rive-app/webgl2-threads`, or `@rive-app/webgpu`; elsewhere this warns
-   * once and does nothing.
+   * Lets scripts in Rive files use `rive/cloud`, which talks to a Rive Cloud
+   * namespace as this browser's player. Off by default. Scripts get no other
+   * network access from this: that's {@link RuntimeLoader.setScriptFetch}.
+   * Only scripts on the page's main thread can reach Cloud, and only in
+   * `@rive-app/webgl2`, `@rive-app/webgl2-threads` or `@rive-app/webgpu`;
+   * elsewhere this warns once and does nothing.
    *
    * The player is a device key made on first use and kept in this origin's
    * IndexedDB, so clearing the site's data makes a new player. The page's
    * origin must be on the namespace's `web.origins` list.
    *
-   * Off by default.
+   * @param options - The namespace to reach, or `null` to turn it off.
+   * @experimental
    */
   public static setCloud(options: CloudOptions | null): void {
     // The runtime checks both, as every host's does, and says why it refuses.
@@ -775,7 +832,7 @@ export class RuntimeLoader {
     return added.id;
   }
 
-  // Gets the Cloud options (null means off)
+  /** A copy of the Rive Cloud options, or `null` while it's off. */
   public static getCloud(): CloudOptions | null {
     return RuntimeLoader.cloud && { ...RuntimeLoader.cloud };
   }
@@ -810,7 +867,13 @@ export class RuntimeLoader {
     }
   }
 
-  // Manually sets the wasm binary or clears it with null
+  /**
+   * Sets the wasm to load from bytes you already have, instead of fetching
+   * it from a URL.
+   *
+   * @param value - The contents of the `.wasm` file, or `null` to fetch it
+   *   again.
+   */
   public static setWasmBinary(value: ArrayBuffer | null): void {
     if ((value instanceof ArrayBuffer) || value === null) {
       RuntimeLoader.wasmBinary = value;
@@ -819,7 +882,7 @@ export class RuntimeLoader {
     console.error("setWasmBinary expects an ArrayBuffer or null");
   }
 
-  // Gets the current wasm build as ArrayBuffer or null
+  /** The wasm set with {@link RuntimeLoader.setWasmBinary}, or `null`. */
   public static getWasmBinary(): ArrayBuffer | null {
     return RuntimeLoader.wasmBinary;
   }

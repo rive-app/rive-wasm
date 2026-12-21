@@ -45,11 +45,18 @@ class ObjectFinalizer<T extends Finalizable> {
 }
 
 
+/** A decoded image, audio clip or font. */
 class AssetWrapper implements rc.FinalizableTarget {
+  /** @internal Whether unref also releases the native asset. */
   public selfUnref: boolean = false;
+  /**
+   * Releases the asset in browsers without `FinalizationRegistry`. Elsewhere
+   * it's released once garbage collected, and this does nothing.
+   */
   public unref() {}
 }
 
+/** An image from `decodeImage()`. */
 class ImageWrapper extends AssetWrapper {
   private _nativeImage: rc.Image;
 
@@ -59,12 +66,14 @@ class ImageWrapper extends AssetWrapper {
    */
   public readonly decoded: Promise<void>;
 
+  /** @internal Images come from `decodeImage()`. */
   constructor(image: rc.Image, decoded: Promise<void> = Promise.resolve()) {
     super();
     this._nativeImage = image;
     this.decoded = decoded;
   }
 
+  /** @internal The native image. */
   public get nativeImage(): rc.ImageInternal {
     return this._nativeImage;
   }
@@ -76,14 +85,17 @@ class ImageWrapper extends AssetWrapper {
   }
 }
 
+/** Audio from `decodeAudio()`. */
 class AudioWrapper extends AssetWrapper {
   private _nativeAudio: rc.Audio;
 
+  /** @internal Audio comes from `decodeAudio()`. */
   constructor(audio: rc.Audio) {
     super();
     this._nativeAudio = audio;
   }
 
+  /** @internal The native audio. */
   public get nativeAudio(): rc.AudioInternal {
     return this._nativeAudio;
   }
@@ -95,14 +107,17 @@ class AudioWrapper extends AssetWrapper {
   }
 }
 
+/** A font from `decodeFont()`. */
 class FontWrapper extends AssetWrapper {
   private _nativeFont: rc.Font;
 
+  /** @internal Fonts come from `decodeFont()`. */
   constructor(font: rc.Font) {
     super();
     this._nativeFont = font;
   }
 
+  /** @internal The native font. */
   public get nativeFont(): rc.FontInternal {
     return this._nativeFont;
   }

@@ -1,16 +1,25 @@
 // The high level wrappers by shape, since the advanced packages ship no utils.
+/** An image from `decodeImage()`. */
 interface ImageWrapper {
+  /** @internal The native image. */
   readonly nativeImage: ImageInternal;
+  /** Releases the image. See `decodeImage()`. */
   unref(): void;
 }
 
+/** Audio from `decodeAudio()`. */
 interface AudioWrapper {
+  /** @internal The native audio. */
   readonly nativeAudio: AudioInternal;
+  /** Releases the audio. See `decodeAudio()`. */
   unref(): void;
 }
 
+/** A font from `decodeFont()`. */
 interface FontWrapper {
+  /** @internal The native font. */
   readonly nativeFont: FontInternal;
+  /** Releases the font. See `decodeFont()`. */
   unref(): void;
 }
 
@@ -1622,9 +1631,13 @@ export declare class SMIInput {
   asTrigger(): SMIInput;
 }
 
+/** The name and type of a view model property. */
 export declare type ViewModelProperty = {
+  /** The property's name. */
   name: string;
+  /** The property's type. */
   type: DataType;
+  /** For an enum property, the name of its enum. */
   enumName?: string;
 };
 
@@ -1903,24 +1916,41 @@ export declare class Vec2D {
 }
 
 /**
- * Rive class representing a FileAsset with relevant metadata fields to describe
- * an asset associated wtih the Rive File
+ * An asset of a Rive file, such as an image, font or audio clip, with the
+ * metadata that describes it.
  */
 export declare class FileAsset {
+  /** The asset's name, as in the editor. */
   name: string;
+  /**
+   * A fixed extension for the asset's type, without the dot: `"png"` for
+   * images, `"ttf"` for fonts and `"wav"` for audio, whatever the real format.
+   */
   fileExtension: string;
+  /**
+   * A file name unique within the file: the name without its extension, a
+   * hyphen, the asset's ID and the extension, such as `"logo-12.png"`.
+   */
   uniqueFilename: string;
+  /** Whether the asset is an {@link AudioAsset}. */
   isAudio: boolean;
+  /** Whether the asset is an {@link ImageAsset}. */
   isImage: boolean;
+  /** Whether the asset is a {@link FontAsset}. */
   isFont: boolean;
+  /** The asset's ID on Rive's CDN, or `""` if it isn't hosted there. */
   cdnUuid: string;
 
   /**
-   * @param session - @experimental The session of the deferred file this asset belongs
-   * to, null for an immediate file. Wired by the runtime; pass it explicitly only when
-   * calling the native asset directly.
+   * Decodes bytes into this asset.
+   *
+   * @param bytes - The asset's file contents.
+   * @param session - The session of the deferred file this asset belongs to,
+   *   or `null` for an immediate file. The runtime wires it; pass it only
+   *   when calling the native asset directly. Experimental.
    */
   decode(bytes: Uint8Array, session?: DeferredSession | null): void;
+  /** @internal The native asset. */
   get nativeAsset(): FileAssetInternal;
 }
 
@@ -1945,10 +1975,15 @@ export declare class AudioAssetInternal extends FileAssetInternal {
 }
 
 /**
- * Rive class extending the FileAsset that exposes a `setAudioSource()` API with a
- * decoded Audio (via the `decodeAudio()` API) to set a new Audio on the Rive FileAsset
+ * An audio asset of a Rive file. Replace its audio with
+ * {@link AudioAsset.setAudioSource} and audio from `decodeAudio()`.
  */
 export declare class AudioAsset extends FileAsset {
+  /**
+   * Replaces the asset's audio.
+   *
+   * @param audio - An `AudioWrapper` from `decodeAudio()`.
+   */
   setAudioSource(audio: Audio | AudioWrapper): void;
 }
 
@@ -1956,10 +1991,15 @@ export declare class ImageAssetInternal extends FileAssetInternal {
   setRenderImage(image: ImageInternal): void;
 }
 /**
- * Rive class extending the FileAsset that exposes a `setRenderImage()` API with a
- * decoded Image (via the `decodeImage()` API) to set a new Image on the Rive FileAsset
+ * An image asset of a Rive file. Replace its image with
+ * {@link ImageAsset.setRenderImage} and an image from `decodeImage()`.
  */
 export declare class ImageAsset extends FileAsset {
+  /**
+   * Replaces the asset's image.
+   *
+   * @param image - An `ImageWrapper` from `decodeImage()`.
+   */
   setRenderImage(image: Image | ImageWrapper): void;
 }
 
@@ -1967,13 +2007,16 @@ export declare class FontAssetInternal extends FileAssetInternal {
   setFont(font: FontInternal): void;
 }
 /**
- * Rive class extending the FileAsset that exposes a `setFont()` API with a
- * decoded Font (via the `decodeFont()` API) to set a new Font on the Rive FileAsset
+ * A font asset of a Rive file. Replace its font with
+ * {@link FontAsset.setFont} and a font from `decodeFont()`.
  */
 export declare class FontAsset extends FileAsset {
-  // Accepts the high-level `FontWrapper` returned by `decodeFont()` as well as
-  // the low-level embind `Font`. `FontWrapper` lacks the `ptr()` member that was
-  // added to `Font`
+  // `FontWrapper` lacks the `ptr()` member that was added to `Font`.
+  /**
+   * Replaces the asset's font.
+   *
+   * @param font - A `FontWrapper` from `decodeFont()`.
+   */
   setFont(font: Font | FontWrapper): void;
 }
 

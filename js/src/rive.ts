@@ -34,6 +34,15 @@ import {
   createFinalization,
   RiveFont as RiveFontClassUtil,
 } from "./utils";
+/**
+ * Called for each asset as the file loads, so you can supply it yourself:
+ * decode bytes with {@link decodeImage}, {@link decodeFont} or
+ * {@link decodeAudio} and set them on the asset.
+ *
+ * Return `true` if you handle the asset, even if you load it later. Return
+ * `false` to let the runtime load it: from the bytes embedded in the file,
+ * or from Rive's CDN.
+ */
 export type AssetLoadCallback = (
   asset: rc.FileAsset,
   bytes: Uint8Array,
@@ -61,18 +70,14 @@ export type {
   ImageAsset,
 } from "./rive_advanced.mjs";
 
-/**
- * Generic type for a parameterless void callback
- */
+/** A callback that takes no arguments and returns nothing. */
 export type VoidCallback = () => void;
 
 interface SetupRiveListenersOptions {
   isTouchScrollEnabled?: boolean;
 }
 
-/**
- * Type for artboard bounds
- */
+/** An artboard's bounds. */
 export type Bounds = rc.AABB;
 
 // #regions helpers
@@ -83,93 +88,185 @@ const resolveErrorMessage = (error: any): string =>
 
 // #region layout
 
-// Fit options for the canvas
+/** How the artboard is scaled to fit the canvas. */
 export enum Fit {
+  /** Scales to fill the canvas, keeping its aspect ratio. May crop. */
   Cover = "cover",
+  /** Scales to fit inside the canvas, keeping its aspect ratio. */
   Contain = "contain",
+  /** Stretches to fill the canvas, ignoring its aspect ratio. */
   Fill = "fill",
+  /** Scales to the canvas's width, keeping its aspect ratio. */
   FitWidth = "fitWidth",
+  /** Scales to the canvas's height, keeping its aspect ratio. */
   FitHeight = "fitHeight",
+  /** Draws at its own size, without scaling. */
   None = "none",
+  /** As {@link Fit.Contain}, but never scales up past its own size. */
   ScaleDown = "scaleDown",
+  /**
+   * Resizes the artboard to the canvas, so its layouts respond to the canvas
+   * size instead of scaling. Use with
+   * {@link Rive.resizeDrawingSurfaceToCanvas}, which sets the artboard's size.
+   * See {@link Layout.layoutScaleFactor}.
+   */
   Layout = "layout",
 }
 
-// Alignment options for the canvas
+/**
+ * Where the artboard sits in the canvas: which edges it hugs when it's
+ * smaller, and which part stays visible when it's cropped. Has no effect with
+ * {@link Fit.Fill}, which always fills the canvas.
+ */
 export enum Alignment {
+  /** In the middle. */
   Center = "center",
+  /** At the top left corner. */
   TopLeft = "topLeft",
+  /** At the middle of the top edge. */
   TopCenter = "topCenter",
+  /** At the top right corner. */
   TopRight = "topRight",
+  /** At the middle of the left edge. */
   CenterLeft = "centerLeft",
+  /** At the middle of the right edge. */
   CenterRight = "centerRight",
+  /** At the bottom left corner. */
   BottomLeft = "bottomLeft",
+  /** At the middle of the bottom edge. */
   BottomCenter = "bottomCenter",
+  /** At the bottom right corner. */
   BottomRight = "bottomRight",
 }
 
-// Drawing optimization options
+/** When the render loop draws a frame. */
 export enum DrawOptimizationOptions {
+  /** Draws every frame. */
   AlwaysDraw = "alwaysDraw",
+  /**
+   * Draws only frames where something changed, such as the artboard or the
+   * canvas size. The default.
+   */
   DrawOnChanged = "drawOnChanged",
 }
 
-// Options for Rive focus management
+/** Options for how Rive manages browser focus. */
 export interface RiveFocusOptions {
   /**
-   * When true, allows Rive to interrupt browser focus and programmatically
-   * set/release focus on the canvas when the state machine reports focus
-   * changes in Rive. This allows apps to direct focus to/from the canvas or
-   * related elements as needed if not currently focused, which can happen at
-   * any point in the Rive render loop.
+   * When true, Rive may pull browser focus onto the canvas, its accessibility
+   * overlay or its text-input proxy from elsewhere on the page when the state
+   * machine focuses a node. When false, Rive only moves focus that's already
+   * on the canvas or overlay.
    *
-   * Note: Nodes in the Rive graphic may still receive/release focus respecting
-   * any focus rules defined in the state machine.
+   * Nodes in the graphic still gain and lose focus by the state machine's own
+   * focus rules either way. Off by default, to prevent unwanted focus
+   * interruptions.
    *
-   * @default false to prevent unwanted focus interruptions
+   * @defaultValue false
    */
   allowFocusInterrupt: boolean;
 }
 
-// Options for gamepad input
+/** Options for gamepad input. */
 export interface RiveGamepadOptions {
   /**
-   * When true, button and stick input only reaches the graphic while DOM focus is
-   * on the canvas (or its accessibility overlay). While focus is elsewhere,
-   * controllers still report as connected, but their input is held at rest.
-   * Useful when several gamepad-driven graphics share a page.
+   * When true, button and stick input only reaches the graphic while DOM
+   * focus is on the canvas or its accessibility overlay. While focus is
+   * elsewhere, controllers still report as connected, but their input is held
+   * at rest. Useful when several gamepad-driven graphics share a page.
    *
-   * @default false
+   * @defaultValue false
    */
   requireFocus?: boolean;
 }
 
-// Interface for the Layout static method constructor
+/** Options for creating a {@link Layout}. */
 export interface LayoutParameters {
+  /**
+   * How the artboard is scaled to the bounds.
+   *
+   * @defaultValue {@link Fit.Contain}
+   */
   fit?: Fit;
+  /**
+   * Where the artboard sits in the bounds.
+   *
+   * @defaultValue {@link Alignment.Center}
+   */
   alignment?: Alignment;
+  /**
+   * How much to scale the artboard's content with {@link Fit.Layout}. The
+   * artboard is sized to the canvas divided by this, so `2` draws everything
+   * twice as large. The device pixel ratio is applied on top, so leave it out
+   * of this.
+   *
+   * @defaultValue 1
+   */
   layoutScaleFactor?: number;
+  /**
+   * The left edge of the bounds to draw in, in canvas pixels.
+   *
+   * @defaultValue 0
+   */
   minX?: number;
+  /**
+   * The top edge of the bounds to draw in, in canvas pixels.
+   *
+   * @defaultValue 0
+   */
   minY?: number;
+  /**
+   * The right edge of the bounds to draw in, in canvas pixels. When it or
+   * `maxY` is 0, the bounds are set to the whole canvas.
+   *
+   * @defaultValue 0
+   */
   maxX?: number;
+  /**
+   * The bottom edge of the bounds to draw in, in canvas pixels. When it or
+   * `maxX` is 0, the bounds are set to the whole canvas.
+   *
+   * @defaultValue 0
+   */
   maxY?: number;
 }
 
-// Alignment options for Rive animations in a HTML canvas
+/**
+ * How the artboard is fit and aligned in the canvas. Layouts are immutable:
+ * to change one, set {@link Rive.layout} to a new one.
+ *
+ * @example
+ * ```ts
+ * rive.layout = new Layout({ fit: Fit.Cover, alignment: Alignment.TopLeft });
+ * ```
+ */
 export class Layout {
   // Runtime fit and alignment are accessed every frame, so we cache their
   // values to save cycles
   private cachedRuntimeFit: rc.Fit;
   private cachedRuntimeAlignment: rc.Alignment;
 
+  /** How the artboard is scaled to the bounds. */
   public readonly fit: Fit;
+  /** Where the artboard sits in the bounds. */
   public readonly alignment: Alignment;
+  /** How much to scale the artboard's content with {@link Fit.Layout}. */
   public readonly layoutScaleFactor: number;
+  /** The left edge of the bounds, in canvas pixels. */
   public readonly minX: number;
+  /** The top edge of the bounds, in canvas pixels. */
   public readonly minY: number;
+  /** The right edge of the bounds, in canvas pixels. */
   public readonly maxX: number;
+  /** The bottom edge of the bounds, in canvas pixels. */
   public readonly maxY: number;
 
+  /**
+   * Creates a layout.
+   *
+   * @param params - The options. Leave out for {@link Fit.Contain} and
+   *   {@link Alignment.Center} over the whole canvas.
+   */
   constructor(params?: LayoutParameters) {
     this.fit = params?.fit ?? Fit.Contain;
     this.alignment = params?.alignment ?? Alignment.Center;
@@ -180,7 +277,11 @@ export class Layout {
     this.maxY = params?.maxY ?? 0;
   }
 
-  // Alternative constructor to build a Layout from an interface/object
+  /**
+   * Creates a layout from options.
+   *
+   * @deprecated Use `new Layout(params)` instead.
+   */
   static new({
     fit,
     alignment,
@@ -196,9 +297,7 @@ export class Layout {
     return new Layout({ fit, alignment, minX, minY, maxX, maxY });
   }
 
-  /**
-   * Makes a copy of the layout, replacing any specified parameters
-   */
+  /** A copy of this layout with the given options replaced. */
   public copyWith({
     fit,
     alignment,
@@ -219,7 +318,7 @@ export class Layout {
     });
   }
 
-  // Returns fit for the Wasm runtime format
+  /** @internal The fit in the Wasm runtime's format. */
   public runtimeFit(rive: rc.RiveCanvas): rc.Fit {
     if (this.cachedRuntimeFit) return this.cachedRuntimeFit;
 
@@ -237,7 +336,7 @@ export class Layout {
     return fit;
   }
 
-  // Returns alignment for the Wasm runtime format
+  /** @internal The alignment in the Wasm runtime's format. */
   public runtimeAlignment(rive: rc.RiveCanvas): rc.Alignment {
     if (this.cachedRuntimeAlignment) return this.cachedRuntimeAlignment;
 
@@ -282,56 +381,55 @@ export {
 // #region state machines
 
 /**
+ * The type of a {@link StateMachineInput}.
+ *
  * @deprecated State machine inputs are deprecated and will be removed in a
- * future major version: please use data binding properties instead. See
- * {@link https://rive.app/docs/editor/data-binding/migration-guide#state-machine-inputs}
- * for how to migrate.
+ *   future major version. Use data binding instead. See
+ *   {@link https://rive.app/docs/editor/data-binding/migration-guide#state-machine-inputs}.
  */
 export enum StateMachineInputType {
+  /** A number input. */
   Number = 56,
+  /** A trigger input. */
   Trigger = 58,
+  /** A boolean input. */
   Boolean = 59,
 }
 
 /**
- * An input for a state machine
+ * An input of a state machine.
+ *
  * @deprecated State machine inputs are deprecated and will be removed in a
- * future major version: please use data binding properties instead. See
- * {@link https://rive.app/docs/editor/data-binding/migration-guide#state-machine-inputs}
- * for how to migrate.
+ *   future major version. Use data binding instead. See
+ *   {@link https://rive.app/docs/editor/data-binding/migration-guide#state-machine-inputs}.
  */
 export class StateMachineInput {
+  /** @internal Inputs come from {@link Rive.stateMachineInputs}. */
   constructor(
     public readonly type: StateMachineInputType,
     private runtimeInput: rc.SMIInput,
     private onChange?: () => void,
   ) {}
 
-  /**
-   * Returns the name of the input
-   */
+  /** The name of the input. */
   public get name(): string {
     return this.runtimeInput.name;
   }
 
   /**
-   * Returns the current value of the input
+   * The value of a number or boolean input. Setting it updates the state
+   * machine.
    */
   public get value(): number | boolean {
     return this.runtimeInput.value;
   }
 
-  /**
-   * Sets the value of the input
-   */
   public set value(value: number | boolean) {
     this.runtimeInput.value = value;
     this.onChange?.();
   }
 
-  /**
-   * Fires a trigger; does nothing on Number or Boolean input types
-   */
+  /** Fires a trigger input. Does nothing on number or boolean inputs. */
   public fire(): void {
     if (this.type === StateMachineInputType.Trigger) {
       this.runtimeInput.fire();
@@ -339,34 +437,53 @@ export class StateMachineInput {
     }
   }
 
-  /**
-   * Deletes the input
-   */
+  /** Detaches the input from its state machine. Don't use it afterward. */
   public delete(): void {
     this.runtimeInput = null;
   }
 }
 
 /**
- * @deprecated Subscribing to Rive Events at runtime is deprecated and will be removed in a future major
- * version: please use data binding instead. See
- * {@link https://rive.app/docs/runtimes/web/rive-events} for how to migrate.
+ * The type of a Rive Event.
+ *
+ * @deprecated Subscribing to Rive Events at runtime is deprecated and will be
+ *   removed in a future major version. Use data binding instead. See
+ *   {@link https://rive.app/docs/editor/data-binding/migration-guide#communicating-with-code-via-events}.
  */
 export enum RiveEventType {
+  /** A Rive Event with a name and custom properties. */
   General = 128,
+  /** A Rive Event that asks to open a URL. */
   OpenUrl = 131,
 }
 
+/**
+ * An artboard you can set on an artboard property with
+ * {@link ViewModelInstanceArtboard.value}: a {@link BindableArtboard}, or a
+ * deprecated {@link Artboard}.
+ */
 class BaseArtboard {
+  /** @internal Whether this is a {@link BindableArtboard}. */
   public isBindableArtboard: boolean = false;
+  /** @internal Artboards come from a {@link Rive} or {@link RiveFile}. */
   constructor(_isBindableArtboard: boolean) {
     this.isBindableArtboard = _isBindableArtboard;
   }
 }
 
+/**
+ * An artboard of a file, for binding to an artboard property.
+ *
+ * @deprecated Use {@link BindableArtboard}, from
+ *   {@link Rive.getBindableArtboard}, instead, for better stability and memory
+ *   management.
+ */
 class Artboard extends BaseArtboard {
+  /** @internal The native artboard. */
   public nativeArtboard: rc.Artboard;
+  /** @internal The file the artboard comes from. */
   public file: RiveFile;
+  /** @internal Artboards come from {@link Rive.getArtboard}. */
   constructor(artboard: rc.Artboard, _file: RiveFile) {
     super(false);
     this.nativeArtboard = artboard;
@@ -374,17 +491,31 @@ class Artboard extends BaseArtboard {
   }
 }
 
+/**
+ * An artboard of a file, for binding to an artboard property. Get one with
+ * {@link Rive.getBindableArtboard} or {@link RiveFile.getBindableArtboard},
+ * and set it with {@link ViewModelInstanceArtboard.value}.
+ */
 class BindableArtboard extends BaseArtboard implements rc.FinalizableTarget {
+  /** @internal Whether destroy also releases the native artboard. */
   public selfUnref: boolean = false;
+  /** @internal The native artboard. */
   public nativeArtboard: rc.BindableArtboard;
+  /** @internal The native view model instance set with `viewModel`. */
   public nativeViewModel: rc.ViewModelInstance | null;
+  /** @internal Artboards come from {@link Rive.getBindableArtboard}. */
   constructor(artboard: rc.BindableArtboard) {
     super(true);
     this.nativeArtboard = artboard;
   }
+  /**
+   * The view model instance to bind to the artboard. Set-only. Set it before
+   * setting the artboard on a property: it's read at that point.
+   */
   public set viewModel(value: ViewModelInstance) {
     this.nativeViewModel = value.nativeInstance;
   }
+  /** @internal Releases the artboard. Called when its file is cleaned up. */
   destroy() {
     if (this.selfUnref) {
       this.nativeArtboard.unref();
@@ -1024,47 +1155,62 @@ class Animator {
 
 // #region events
 
-/**
- * Supported event types triggered in Rive
- */
+/** The types of event you can subscribe to with {@link Rive.on}. */
 export enum EventType {
+  /**
+   * The file loaded. On a {@link Rive}, the data is the `src` URL, or
+   * `"buffer"` otherwise. On a {@link RiveFile}, it's the file.
+   */
   Load = "load",
+  /** The file failed to load. The data is the error message. */
   LoadError = "loaderror",
+  /** Playback started. The data is the names of what's playing. */
   Play = "play",
+  /** Playback paused. The data is the names of what's paused. */
   Pause = "pause",
+  /** Playback stopped. The data is the names of what was stopped. */
   Stop = "stop",
   /**
    * @deprecated Loop events are deprecated and will be removed in a future
-   * major version: they are only reported for linear animation playback, which
-   * is deprecated. Use a state machine to control playback and data binding to
-   * react to changes instead. See
-   * {@link https://rive.app/docs/editor/data-binding/migration-guide} for how
-   * to migrate.
+   *   major version. They're only reported for linear animation playback,
+   *   which is also deprecated: use a state machine to control playback and
+   *   data binding to react to changes instead. See
+   *   {@link https://rive.app/docs/editor/data-binding/migration-guide#communicating-with-code-via-events}.
    */
   Loop = "loop",
+  /**
+   * @deprecated The runtime never fires this event. It will be removed in a
+   *   future major version.
+   */
   Draw = "draw",
+  /**
+   * The artboard advanced: once per frame, and also right after pointer input.
+   * The data is the seconds it advanced by.
+   */
   Advance = "advance",
   /**
    * @deprecated Subscribing to state change events at runtime is deprecated
-   * and will be removed in a future major version: use data binding (view model
-   * property observers) or state machine actions to react to changes from your
-   * graphic instead. See
-   * {@link https://rive.app/docs/editor/state-machine/states#actions} for more details.
+   *   and will be removed in a future major version. Use data binding (view
+   *   model property observers) or state machine actions instead. See
+   *   {@link https://rive.app/docs/editor/state-machine/states#actions}.
    */
   StateChange = "statechange",
   /**
-   * @deprecated Subscribing to Rive Events at runtime is deprecated and will be removed in a future
-   * major version: please use data binding instead. See
-   * {@link https://rive.app/docs/runtimes/web/rive-events} for how to migrate.
+   * @deprecated Subscribing to Rive Events at runtime is deprecated and will
+   *   be removed in a future major version. Use data binding instead. See
+   *   {@link https://rive.app/docs/editor/data-binding/migration-guide#communicating-with-code-via-events}.
    */
   RiveEvent = "riveevent",
-  AudioStatusChange = "audiostatuschange", // internal event. TODO: split
+  /** @internal Audio availability changes. */
+  AudioStatusChange = "audiostatuschange", // TODO: split from public events.
 }
 
 /**
- * @deprecated Subscribing to Rive Events at runtime is deprecated and will be removed in a future major
- * version: please use data binding instead. See
- * {@link https://rive.app/docs/runtimes/web/rive-events} for how to migrate.
+ * The data of a Rive Event.
+ *
+ * @deprecated Subscribing to Rive Events at runtime is deprecated and will be
+ *   removed in a future major version. Use data binding instead. See
+ *   {@link https://rive.app/docs/editor/data-binding/migration-guide#communicating-with-code-via-events}.
  */
 export type RiveEventPayload = rc.RiveEvent | rc.OpenUrlEvent;
 
@@ -1096,8 +1242,8 @@ const stateChangeEventsDeprecationWarning =
   "https://rive.app/docs/editor/state-machine/states#actions for how to migrate.";
 
 /**
- * The deprecations this runtime warns about. Each warning prints its own id, so
- * the value can be copied straight out of the console into
+ * The deprecations this runtime warns about. Each warning prints its own id,
+ * so you can copy it straight out of the console into
  * {@link Rive.suppressDeprecationWarnings}.
  */
 export const DeprecationKeys = {
@@ -1205,53 +1351,68 @@ const warnDeprecatedAnimationNames = (methodName: string) => {
   );
 };
 
-// Event reported by Rive for significant events during animation playback (i.e. play, pause, stop, etc.),
-// as well as for custom Rive events reported from the state machine defined at design-time.
+/**
+ * An event passed to an {@link EventCallback}: a playback change such as play,
+ * pause or stop, a load, or a Rive Event reported by the state machine.
+ */
 export interface Event {
+  /** What happened. */
   type: EventType;
+  /** Details of the event. Each {@link EventType} says what it holds. */
   data?: string | string[] | LoopEvent | number | RiveEventPayload | RiveFile;
 }
 
 /**
- * Looping types: one-shot, loop, and ping-pong
- * @deprecated Loop events are deprecated and will be removed in a future major
- * version: they are only reported for linear animation playback, which is
- * deprecated. Use a state machine to control playback and data binding to
- * react to changes instead.
+ * How a linear animation loops: one-shot, loop or ping-pong.
+ *
+ * @deprecated Loop events are deprecated and will be removed in a future
+ *   major version. They're only reported for linear animation playback,
+ *   which is also deprecated: use a state machine to control playback and
+ *   data binding to react to changes instead. See
+ *   {@link https://rive.app/docs/editor/data-binding/migration-guide#communicating-with-code-via-events}.
  */
 export enum LoopType {
+  /** Plays once and stops. */
   OneShot = "oneshot", // has value 0 in runtime
+  /** Starts again from the beginning at the end. */
   Loop = "loop", // has value 1 in runtime
+  /** Plays forward, then backward, and repeats. */
   PingPong = "pingpong", // has value 2 in runtime
 }
 
 /**
- * Loop events are returned through onloop callbacks
- * @deprecated Loop events are deprecated and will be removed in a future major
- * version: they are only reported for linear animation playback, which is
- * deprecated. Use a state machine to control playback and data binding to
- * react to changes instead.
+ * The data of a {@link EventType.Loop} event.
+ *
+ * @deprecated Loop events are deprecated and will be removed in a future
+ *   major version. They're only reported for linear animation playback,
+ *   which is also deprecated: use a state machine to control playback and
+ *   data binding to react to changes instead. See
+ *   {@link https://rive.app/docs/editor/data-binding/migration-guide#communicating-with-code-via-events}.
  */
 export interface LoopEvent {
+  /** The name of the animation that looped. */
   animation: string;
+  /** How the animation loops. */
   type: LoopType;
 }
 
 /**
- * Loop events are returned through onloop callbacks
+ * A callback for {@link Rive.on} and {@link RiveFile.on}, called with each
+ * event of the type it was registered for.
  */
 export type EventCallback = (event: Event) => void;
 
-/**
- * Event listeners registered with the event manager
- */
+/** An event type and the callback subscribed to it. */
 export interface EventListener {
+  /** The type of event subscribed to. */
   type: EventType;
+  /** Called with each event of that type. */
   callback: EventCallback;
 }
 
 /**
- * FPS Reporting through callbacks sent to the WASM runtime
+ * A callback for {@link Rive.enableFPSCounter}, called about once a second
+ * with the measured frames per second.
  */
 export type FPSCallback = (fps: number) => void;
 
@@ -1317,8 +1478,10 @@ class EventManager {
 
 // #region Manages a queue of tasks
 
-// A task in the queue; will fire the action when the queue is processed; will
-// also optionally fire an event.
+/**
+ * @internal A queued action, and optionally an event, run once the file has
+ * loaded.
+ */
 export interface Task {
   action?: VoidCallback;
   event?: Event;
@@ -1569,370 +1732,495 @@ let settlingEnabledInstanceCount = 0;
 // draw() compares this to its frame-start value and doesn't settle if it moved.
 let assetGeneration = 0;
 
-// Interface for the Rive static method contructor
+/** Options for creating a {@link Rive} instance. */
 export interface RiveParameters {
-  canvas: HTMLCanvasElement | OffscreenCanvas; // canvas is required
+  /** The canvas to draw to. Required. */
+  canvas: HTMLCanvasElement | OffscreenCanvas;
   /**
-   * URI of the `.riv` file to load. Will be fetched by the runtime. Can be used instead of
+   * The URL of the `.riv` file to load. The runtime fetches it. Use this,
    * `buffer` or `riveFile`.
    */
   src?: string;
   /**
-   * ArrayBuffer of .riv file contents. Can be used instead of `src` or `riveFile` if you
-   * fetch the file contents yourself.
+   * The contents of a `.riv` file, if you fetch it yourself. Use this, `src`
+   * or `riveFile`.
    */
   buffer?: ArrayBuffer;
   /**
-   * RiveFile instance if created separately. Useful if you reuse a Rive file across multiple instances.
-   * Can be used instead of `src` or `buffer`.
+   * A file loaded separately with {@link RiveFile}, to share one file between
+   * several instances. Use this, `src` or `buffer`.
    */
   riveFile?: RiveFile;
-  /**
-   * Name of the artboard to display.
-   */
+  /** The name of the artboard to display. */
   artboard?: string;
-  /**
-   * Name of the state machine to play.
-   */
+  /** The name of the state machine to play. */
   stateMachine?: string;
   /**
-   * @deprecated Use the `stateMachine` parameter to play a state machine
-   * instead. Support for starting playback with named animations will be
-   * removed in a future major version.
+   * @deprecated Starting playback with named animations is deprecated and
+   *   will be removed in a future major version. Use
+   *   {@link RiveParameters.stateMachine} instead.
    */
   animations?: string | string[];
   /**
-   * @deprecated Use `stateMachine` with a single state machine name instead.
-   * Support for playing multiple state machines at once will be removed in a
-   * future major version.
+   * @deprecated Playing several state machines at once is deprecated and will
+   *   be removed in a future major version. Use
+   *   {@link RiveParameters.stateMachine} with a single name instead.
    */
   stateMachines?: string | string[];
+  /**
+   * How the artboard is fit and aligned in the canvas.
+   *
+   * @defaultValue `new Layout()`: {@link Fit.Contain}, {@link Alignment.Center}
+   */
   layout?: Layout;
+  /**
+   * When true, the state machine starts playing as soon as the file loads.
+   * Otherwise it waits, paused, for {@link Rive.play}.
+   *
+   * @defaultValue false
+   */
   autoplay?: boolean;
+  /**
+   * When true, `@rive-app/webgl2` draws every canvas through one shared
+   * offscreen WebGL context instead of a context per canvas. Use it to show
+   * more graphics on a page than the browser allows WebGL contexts. Not
+   * supported with deferred rendering. Other packages ignore it.
+   *
+   * @defaultValue false
+   */
   useOffscreenRenderer?: boolean;
   /**
-   * @experimental (WebGL2 and WebGPU) Renders with inkbleed antialiasing instead of MSAA, which
-   * disables the canvas's native MSAA. Fills that don't use the clockwise fill rule are
-   * converted to clockwise on a best-effort basis. Toggle it later
-   * with `rive.inkbleed`, which only works if enabled here.
+   * Renders with inkbleed antialiasing instead of MSAA, which turns off the
+   * canvas's native MSAA. WebGL2 and WebGPU only. Fills that don't use the
+   * clockwise fill rule are converted to clockwise on a best-effort basis.
+   * Toggle it later with {@link Rive.inkbleed}, which only works if it's
+   * enabled here.
+   *
+   * @experimental
    */
   enableInkbleed?: boolean;
   /**
-   * Optional tab index to set for the canvas element if there are any Focus nodes within the graphic
+   * The tab index to give the canvas element when the graphic has Focus
+   * nodes. Only applied if the canvas has no tab index of its own (`-1`).
+   *
+   * @defaultValue 0
    */
   tabIndex?: number;
-  /**
-   * Optional settings for focus behavior
-   */
+  /** Options for how Rive manages browser focus. */
   focusOptions?: RiveFocusOptions;
-  /**
-   * Optional settings for gamepad input
-   */
+  /** Options for gamepad input. */
   gamepadOptions?: RiveGamepadOptions;
   /**
-   * Allow the runtime to automatically load assets hosted in Rive's CDN.
-   * enabled by default.
+   * When true, the runtime loads the file's assets that are hosted on Rive's
+   * CDN.
+   *
+   * @defaultValue true
    */
   enableRiveAssetCDN?: boolean;
   /**
-   * Decode parts of the file the first time they're used instead of at import.
-   * Only applies when this instance loads its own file (`src`/`buffer`), where it
-   * is forwarded to that file as {@link RiveFileParameters.deferDecoding}. With a
-   * supplied `riveFile` the file's own flag wins. False by default.
+   * Decode parts of the file the first time they're used instead of at
+   * import. Only applies when this instance loads its own file (`src` or
+   * `buffer`), where it's forwarded to that file as
+   * {@link RiveFileParameters.deferDecoding}. With a `riveFile`, the file's
+   * own setting wins.
+   *
+   * @defaultValue false
    */
   deferDecoding?: boolean;
   /**
-   * @experimental The Rive Cloud namespace this instance's file reaches, as
-   * {@link RiveFileParameters.cloud}. Only applies when this instance loads its
-   * own file (`src`/`buffer`).
+   * The Rive Cloud namespace this instance's file reaches, as
+   * {@link RiveFileParameters.cloud}. Only applies when this instance loads
+   * its own file (`src` or `buffer`).
+   *
+   * @experimental
    */
   cloud?: CloudOptions;
   /**
-   * @experimental This API is early and may encounter breaking behavior change without a major version bump
-   *
    * When to build semantic trees and the accessibility DOM overlay.
-   * Defaults to {@link SemanticMode.Disabled}.
+   *
+   * @defaultValue {@link SemanticMode.Disabled}
+   * @experimental
    */
   semanticsMode?: SemanticMode;
   /**
-   * @experimental This API is early and may encounter breaking behavior change without a major version bump
+   * Options for the accessibility overlay container.
    *
-   * Optional options for the accessibility overlay container.
+   * @experimental
    */
   semanticsOptions?: RiveSemanticsOptions;
   /**
-   * Turn off Rive Listeners. This means state machines that have Listeners
-   * will not be invoked, and also, no event listeners pertaining to Listeners
-   * will be attached to the <canvas> element
+   * When true, turns off Rive Listeners: state machines don't receive
+   * pointer, keyboard or gamepad input, and no event listeners for them are
+   * attached to the canvas.
    */
   shouldDisableRiveListeners?: boolean;
   /**
-   * Turn off sending gamepad input to Rive. Connected game controllers are not read and the
-   * state machine receives no gamepad events.
+   * When true, turns off gamepad input: connected controllers aren't read and
+   * the state machine receives no gamepad events.
    */
   shouldDisableGamepad?: boolean;
   /**
-   * For Rive Listeners, allows scrolling behavior to still occur on canvas elements
-   * when a touch/drag action is performed on touch-enabled devices. Otherwise,
-   * scroll behavior may be prevented on touch/drag actions on the canvas by default.
+   * When true, touch drags on the canvas still scroll the page on touch
+   * devices. Otherwise Rive Listeners may prevent scrolling on the canvas.
    */
   isTouchScrollEnabled?: boolean;
   /**
-   * Enable Rive Events to be handled by the runtime. This means any special Rive Event may have
-   * a side effect that takes place implicitly.
+   * When true, the runtime acts on special Rive Events itself. For example,
+   * when the state machine reports an OpenUrlEvent, the browser may open its
+   * URL. Off by default to prevent unwanted side effects: handle these
+   * events by subscribing to {@link EventType.RiveEvent} instead.
    *
-   * For example, if during the render loop an OpenUrlEvent is detected, the
-   * browser may try to open the specified URL in the payload.
-   *
-   * This flag is false by default to prevent any unwanted behaviors from taking place.
-   * This means any special Rive Event will have to be handled manually by subscribing to
-   * EventType.RiveEvent
-   *
-   * @deprecated Subscribing to Rive Events at runtime is deprecated and will be removed in a future
-   * major version: please use data binding instead. See
-   * {@link https://rive.app/docs/runtimes/web/rive-events} for how to migrate.
+   * @defaultValue false
+   * @deprecated Subscribing to Rive Events at runtime is deprecated and will
+   *   be removed in a future major version. Use data binding instead. See
+   *   {@link https://rive.app/docs/editor/data-binding/migration-guide#communicating-with-code-via-events}.
    */
   automaticallyHandleEvents?: boolean;
   /**
-   * Rive will look for a default view model and view model instance to bind to the artboard
+   * When true, binds the artboard's default view model instance, and a
+   * default instance of each global view model, on load.
    */
   autoBind?: boolean;
   /**
-   * For Rive Listeners, dispatch a pointer exit when the pointer exits the canvas.
+   * When true, Rive Listeners get a pointer exit when the pointer leaves the
+   * canvas.
    */
   dispatchPointerExit?: boolean;
-  /**
-   * Enables multi touch support
-   */
+  /** When true, Rive Listeners receive every touch, not only the first. */
   enableMultiTouch?: boolean;
   /**
-   * Set to false to keep a drag listener or script from locking the pointer through the browser's
-   * Pointer Lock API
+   * Set to false to keep a drag listener or script from locking the pointer
+   * through the browser's Pointer Lock API.
+   *
+   * @defaultValue true
    */
   enablePointerLock?: boolean;
-  /**
-   * Enum with drawing options for optimizations
-   */
+  /** When the render loop draws a frame. */
   drawingOptions?: DrawOptimizationOptions;
   /**
    * Stop the render loop once every playing state machine has nothing left to
    * animate, and restart it when something changes: pointer, keyboard, focus
    * or gamepad input, state machine inputs, view model values, text runs,
    * assets, layout or size. It keeps running while a script is in a
-   * multiplayer room. While stopped, `isSettled` is true and nothing is
-   * advanced or drawn. Changes the runtime can't see (for example writing
-   * `canvas.width` directly) need a `drawFrame()` call. Linear animations
-   * without a state machine never settle. Defaults to false, but will be enabled
-   * by default in the next major version.
+   * multiplayer room. While stopped, {@link Rive.isSettled} is true and
+   * nothing is advanced or drawn. Changes the runtime can't see (for example
+   * writing `canvas.width` directly) need a {@link Rive.drawFrame} call.
+   * Linear animations without a state machine never settle. Will be on by
+   * default in the next major version.
+   *
+   * @defaultValue false
    */
   enableSettling?: boolean;
   /**
-   * @experimental This API is early and may encounter breaking behavior change without a major version bump
-   *
    * Render GPU Canvas content, which draws through the deferred renderer.
    *
-   * Only applies when this instance loads its own file (`src`/`buffer`), where it
-   * is forwarded to that file as {@link RiveFileParameters.enableGPUCanvas}. With a
-   * supplied `riveFile` the file's own flag wins, since a file's mode is fixed at
-   * import. False by default.
+   * Only applies when this instance loads its own file (`src` or `buffer`),
+   * where it's forwarded to that file as
+   * {@link RiveFileParameters.enableGPUCanvas}. With a `riveFile`, the file's
+   * own setting wins, since a file's mode is fixed at import.
+   *
+   * @defaultValue false
+   * @experimental
    */
   enableGPUCanvas?: boolean;
   /**
-   * @experimental
-   *
    * Lets this instance show its file in a headset through WebXR: call
    * `enterXR()` from a click to start. It turns on `enableGPUCanvas` and keeps
    * the canvas on the page, off the replay worker, since WebXR lives on the
    * page. It has to be chosen up front because the canvas's drawing context
-   * is made for it. Only on the `@rive-app/webgl2` and `@rive-app/webgpu` packages.
-   * False by default.
+   * is made for it. Only on the `@rive-app/webgl2` and `@rive-app/webgpu`
+   * packages.
+   *
+   * @defaultValue false
+   * @experimental
    */
   xr?: boolean;
   /**
-   * @experimental This API is early and may encounter breaking behavior change without a major version bump
-   *
-   * With `enableGPUCanvas`, on `@rive-app/webgl2-threads`, or `@rive-app/webgpu`
-   * after `RuntimeLoader.setReplayWorker(true)`, loaded threaded, the canvas
-   * moves to a worker shared by every instance on the page, which replays each frame while this instance records the next.
-   * Set false to keep this instance's rendering on the page's thread. Has no
-   * effect where the worker is unavailable, including pages that turned it
-   * off with {@link RuntimeLoader.setReplayWorker}, which `@rive-app/webgpu`
-   * does by default. True by default.
+   * Whether this instance may render on the replay worker shared by every
+   * instance on the page. Only matters with `enableGPUCanvas` on a threaded
+   * build whose worker is on: the default on `@rive-app/webgl2-threads`, and
+   * on `@rive-app/webgpu` after `RuntimeLoader.setReplayWorker(true)`. Set it
+   * to false to keep this instance's rendering on the page's thread.
    *
    * A canvas handed to the worker stays there: its `width` and `height` still
    * work, but it can no longer give out a context of its own.
+   *
+   * @defaultValue true
+   * @experimental
    */
   useReplayWorker?: boolean;
   /**
-   * Emit performance.mark / performance.measure entries for load lifecycle
-   * events and the first 3 render frames. Useful for profiling Rive's
-   * contribution to load and render time in browser devtools.
-   * False by default.
+   * Emit `performance.mark` and `performance.measure` entries for load
+   * lifecycle events and the first 3 frames. Useful for profiling Rive's
+   * share of load and render time in browser devtools.
+   *
+   * @defaultValue false
    */
   enablePerfMarks?: boolean;
+  /**
+   * Called once the file has loaded and the artboard is ready. `event.data`
+   * is the `src` URL, or `"buffer"` otherwise. The same as subscribing to
+   * {@link EventType.Load}.
+   */
   onLoad?: EventCallback;
+  /**
+   * Called if the file, the artboard or the state machine fails to load.
+   * `event.data` is the error message. The same as subscribing to
+   * {@link EventType.LoadError}.
+   */
   onLoadError?: EventCallback;
+  /**
+   * Called when playback starts. `event.data` is the names of the state
+   * machines and animations playing. The same as subscribing to
+   * {@link EventType.Play}.
+   */
   onPlay?: EventCallback;
+  /**
+   * Called when playback pauses. `event.data` is the names of the state
+   * machines and animations paused. The same as subscribing to
+   * {@link EventType.Pause}.
+   */
   onPause?: EventCallback;
+  /**
+   * Called when playback stops. `event.data` is the names of the state
+   * machines and animations stopped. The same as subscribing to
+   * {@link EventType.Stop}.
+   */
   onStop?: EventCallback;
   /**
    * @deprecated Loop events are deprecated and will be removed in a future
-   * major version: they are only reported for linear animation playback, which
-   * is deprecated. Use a state machine to control playback and data binding to
-   * react to changes instead. See
-   * {@link https://rive.app/docs/editor/data-binding/migration-guide} for how
-   * to migrate.
+   *   major version. They're only reported for linear animation playback,
+   *   which is also deprecated: use a state machine to control playback and
+   *   data binding to react to changes instead. See
+   *   {@link https://rive.app/docs/editor/data-binding/migration-guide#communicating-with-code-via-events}.
    */
   onLoop?: EventCallback;
   /**
    * @deprecated Subscribing to state change events at runtime is deprecated
-   * and will be removed in a future major version: use data binding (view model
-   * property observers) or state machine actions to react to changes from your
-   * graphic instead. See
-   * {@link https://rive.app/docs/editor/state-machine/states#actions} for how
-   * to migrate.
+   *   and will be removed in a future major version. Use data binding (view
+   *   model property observers) or state machine actions instead. See
+   *   {@link https://rive.app/docs/editor/state-machine/states#actions}.
    */
   onStateChange?: EventCallback;
+  /**
+   * Called each time the artboard advances: once per frame, and also right
+   * after pointer input. `event.data` is the seconds it advanced by. The same
+   * as subscribing to {@link EventType.Advance}.
+   */
   onAdvance?: EventCallback;
+  /**
+   * Loads the file's assets yourself, such as images, fonts and audio
+   * hosted elsewhere. See {@link AssetLoadCallback}.
+   */
   assetLoader?: AssetLoadCallback;
-  /**
-   * @deprecated Use `onLoad()` instead
-   */
+  /** @deprecated Use {@link RiveParameters.onLoad} instead. */
   onload?: EventCallback;
-  /**
-   * @deprecated Use `onLoadError()` instead
-   */
+  /** @deprecated Use {@link RiveParameters.onLoadError} instead. */
   onloaderror?: EventCallback;
-  /**
-   * @deprecated Use `onPlay()` instead
-   */
+  /** @deprecated Use {@link RiveParameters.onPlay} instead. */
   onplay?: EventCallback;
-  /**
-   * @deprecated Use `onPause()` instead
-   */
+  /** @deprecated Use {@link RiveParameters.onPause} instead. */
   onpause?: EventCallback;
-  /**
-   * @deprecated Use `onStop()` instead
-   */
+  /** @deprecated Use {@link RiveParameters.onStop} instead. */
   onstop?: EventCallback;
-  /**
-   * @deprecated Use `onLoop()` instead
-   */
+  /** @deprecated Use {@link RiveParameters.onLoop} instead. */
   onloop?: EventCallback;
-  /**
-   * @deprecated Use `onStateChange()` instead
-   */
+  /** @deprecated Use {@link RiveParameters.onStateChange} instead. */
   onstatechange?: EventCallback;
 }
 
-// Interface to Rive.load function
+/** Options for {@link Rive.load}. */
 export interface RiveLoadParameters {
+  /** The URL of the `.riv` file to load. Use this, `buffer` or `riveFile`. */
   src?: string;
-  buffer?: ArrayBuffer;
-  riveFile?: RiveFile;
-  autoplay?: boolean;
-  autoBind?: boolean;
-  artboard?: string;
   /**
-   * Name of the state machine to play.
+   * The contents of a `.riv` file, if you fetch it yourself. Use this, `src`
+   * or `riveFile`.
    */
+  buffer?: ArrayBuffer;
+  /**
+   * A file loaded separately with {@link RiveFile}. Use this, `src` or
+   * `buffer`.
+   */
+  riveFile?: RiveFile;
+  /**
+   * When true, the state machine starts playing as soon as the file loads.
+   *
+   * @defaultValue false
+   */
+  autoplay?: boolean;
+  /**
+   * When true, binds the artboard's default view model instance, and a
+   * default instance of each global view model, on load.
+   *
+   * @defaultValue false
+   */
+  autoBind?: boolean;
+  /** The name of the artboard to display. */
+  artboard?: string;
+  /** The name of the state machine to play. */
   stateMachine?: string;
   /**
-   * @deprecated Use the `stateMachine` parameter to play a state machine
-   * instead. Support for starting playback with named animations will be
-   * removed in a future major version.
+   * @deprecated Starting playback with named animations is deprecated and
+   *   will be removed in a future major version. Use
+   *   {@link RiveLoadParameters.stateMachine} instead.
    */
   animations?: string | string[];
   /**
-   * @deprecated Use `stateMachine` with a single state machine name instead.
-   * Support for playing multiple state machines at once will be removed in a
-   * future major version.
+   * @deprecated Playing several state machines at once is deprecated and will
+   *   be removed in a future major version. Use
+   *   {@link RiveLoadParameters.stateMachine} with a single name instead.
    */
   stateMachines?: string | string[];
+  /**
+   * As {@link RiveParameters.useOffscreenRenderer}.
+   *
+   * @defaultValue false
+   */
   useOffscreenRenderer?: boolean;
+  /**
+   * Set this in the constructor: see
+   * {@link RiveParameters.shouldDisableRiveListeners}.
+   */
   shouldDisableRiveListeners?: boolean;
+  /**
+   * As {@link RiveParameters.tabIndex}. Only applied if the canvas has no tab
+   * index of its own, so it doesn't replace one set by an earlier load.
+   */
   tabIndex?: number;
+  /**
+   * When to build semantic trees and the accessibility DOM overlay.
+   *
+   * @defaultValue {@link SemanticMode.Disabled}, even if set before
+   * @experimental
+   */
   semanticsMode?: SemanticMode;
+  /**
+   * Options for the accessibility overlay container. Leave out to keep the
+   * ones set before.
+   *
+   * @experimental
+   */
   semanticsOptions?: RiveSemanticsOptions;
   /**
-   * @experimental This API is early and may encounter breaking behavior change without a major version bump
+   * Render GPU Canvas content, which draws through the deferred renderer.
+   * Forwarded to the file this instance loads. With a `riveFile`, the file's
+   * own setting wins. Leave out to keep the current setting: pass `false` to
+   * turn it off.
    *
-   * Render GPU Canvas content, which draws through the deferred renderer. Forwarded
-   * to the file this instance loads; with a supplied `riveFile` the file's flag wins.
-   * False by default.
+   * @defaultValue The instance's current setting
+   * @experimental
    */
   enableGPUCanvas?: boolean;
 }
 
-// Interface ot Rive.reset function
+/** Options for {@link Rive.reset}. */
 export interface RiveResetParameters {
+  /** The name of the artboard to display. Leave out for the default one. */
   artboard?: string;
-  /**
-   * Name of the state machine to play.
-   */
+  /** The name of the state machine to play. */
   stateMachine?: string;
   /**
-   * @deprecated Use the `stateMachine` parameter to play a state machine
-   * instead. Support for starting playback with named animations will be
-   * removed in a future major version.
+   * @deprecated Starting playback with named animations is deprecated and
+   *   will be removed in a future major version. Use
+   *   {@link RiveResetParameters.stateMachine} instead.
    */
   animations?: string | string[];
   /**
-   * @deprecated Use `stateMachine` with a single state machine name instead.
-   * Support for playing multiple state machines at once will be removed in a
-   * future major version.
+   * @deprecated Playing several state machines at once is deprecated and will
+   *   be removed in a future major version. Use
+   *   {@link RiveResetParameters.stateMachine} with a single name instead.
    */
   stateMachines?: string | string[];
+  /**
+   * When true, the state machine starts playing after the reset.
+   *
+   * @defaultValue false, even if the instance was created with `autoplay`
+   */
   autoplay?: boolean;
+  /**
+   * When true, binds the artboard's default view model instance, and a
+   * default instance of each global view model, after the reset.
+   *
+   * @defaultValue false, even if the instance was created with `autoBind`
+   */
   autoBind?: boolean;
 }
-// Interface to RiveFile.load function
+
+/** Options for creating a {@link RiveFile}. */
 export interface RiveFileParameters {
+  /** The URL of the `.riv` file to load. Use this or `buffer`. */
   src?: string;
+  /** The contents of a `.riv` file, if you fetch it yourself. */
   buffer?: ArrayBuffer;
+  /**
+   * Loads the file's assets yourself, such as images, fonts and audio hosted
+   * elsewhere. See {@link AssetLoadCallback}.
+   */
   assetLoader?: AssetLoadCallback;
+  /**
+   * When true, the runtime loads the file's assets that are hosted on Rive's
+   * CDN.
+   *
+   * @defaultValue true
+   */
   enableRiveAssetCDN?: boolean;
   /**
-   * Decode parts of the file the first time they're used instead of at import,
-   * keeping a copy of their bytes until then. Speeds up loading files with many
-   * artboards, animations or view model instances when only some of them are used:
+   * Decode parts of the file the first time they're used instead of at
+   * import, keeping a copy of their bytes until then. Speeds up loading files
+   * with many artboards, animations or view model instances when only some of
+   * them are used:
    *
    * - Animations decode the first time they're played.
    * - Artboards decode the first time they're instanced. The default artboard
    *   (the first) still decodes at import.
-   * - View model instances decode the first time they're handed out. Their names
-   *   and counts are read without decoding.
+   * - View model instances decode the first time they're handed out. Their
+   *   names and counts are read without decoding.
    *
-   * Listing a file's {@link Rive.contents} decodes every artboard. Fixed at import.
-   * False by default.
+   * Listing a file's {@link Rive.contents} decodes every artboard. Fixed at
+   * import.
+   *
+   * @defaultValue false
    */
   deferDecoding?: boolean;
   /**
-   * @experimental The Rive Cloud namespace this file's scripts reach with
-   * `rive/cloud`, in place of the page's (see {@link RuntimeLoader.setCloud}),
-   * so files on one page can each reach their own. Fixed at import. Only
-   * `@rive-app/webgl2`, `@rive-app/webgl2-threads`, and `@rive-app/webgpu`
-   * have Rive Cloud; elsewhere this warns and the file's Cloud calls fail.
+   * The Rive Cloud namespace this file's scripts reach with `rive/cloud`, in
+   * place of the page's (see {@link RuntimeLoader.setCloud}), so files on one
+   * page can each reach their own. Fixed at import. Only `@rive-app/webgl2`,
+   * `@rive-app/webgl2-threads` and `@rive-app/webgpu` have Rive Cloud;
+   * elsewhere this warns and the file's Cloud calls fail.
+   *
+   * @experimental
    */
   cloud?: CloudOptions;
+  /**
+   * Called once the file loads. `event.data` is the file. The same as
+   * subscribing to {@link EventType.Load}.
+   */
   onLoad?: EventCallback;
+  /**
+   * Called if the file fails to load. `event.data` is the error message. The
+   * same as subscribing to {@link EventType.LoadError}.
+   */
   onLoadError?: EventCallback;
   /**
-   * Emit performance.mark / performance.measure entries for load lifecycle
-   * events. False by default.
+   * Emit `performance.mark` and `performance.measure` entries for load
+   * lifecycle events.
+   *
+   * @defaultValue false
    */
   enablePerfMarks?: boolean;
   /**
-   * @experimental This API is early and may encounter breaking behavior change without a major version bump
-   *
    * Render GPU Canvas content in this file, importing it through a deferred
    * rendering session.
    *
-   * Fixed at import and has no setter: a file's resources are typed by the factory
-   * that made them and can never switch. The session records for the one canvas that
-   * displays the file, so a second Rive instance sharing this file re-imports it into
-   * a session of its own.
-   * False by default.
+   * Fixed at import, with no setter: a file's resources are typed by the
+   * factory that made them and can never switch. The session records for the
+   * one canvas that displays the file, so a second {@link Rive} instance
+   * sharing this file re-imports it into a session of its own.
+   *
+   * @defaultValue false
+   * @experimental
    */
   enableGPUCanvas?: boolean;
   /**
@@ -1984,6 +2272,11 @@ const resolveStartingPlayback = ({
   };
 };
 
+/**
+ * A Rive file loaded on its own, to share between several {@link Rive}
+ * instances through {@link RiveParameters.riveFile}, or to read its view
+ * models and artboards.
+ */
 export class RiveFile implements rc.FinalizableTarget {
   // Error message for missing source or buffer
   private static readonly missingErrorMessage: string =
@@ -2027,6 +2320,7 @@ export class RiveFile implements rc.FinalizableTarget {
 
   private destroyed: boolean = false;
 
+  /** @internal Whether cleanup also releases the native file. */
   public selfUnref: boolean = false;
 
   private bindableArtboards: BindableArtboard[] = [];
@@ -2054,6 +2348,18 @@ export class RiveFile implements rc.FinalizableTarget {
   // Deferred support is per build, so the warning is per page, not per file.
   private static deferredUnsupportedWarned: boolean = false;
 
+  /**
+   * Creates the file. Call {@link RiveFile.init} to load it.
+   *
+   * @param params - The file and how to load it.
+   * @example
+   * ```ts
+   * const file = new RiveFile({ src: "/vehicles.riv" });
+   * await file.init();
+   * const a = new Rive({ riveFile: file, canvas: canvasA, autoplay: true });
+   * const b = new Rive({ riveFile: file, canvas: canvasB, autoplay: true });
+   * ```
+   */
   constructor(params: RiveFileParameters) {
     this.src = params.src;
     this.buffer = params.buffer;
@@ -2207,6 +2513,12 @@ export class RiveFile implements rc.FinalizableTarget {
     return runtimePromise;
   }
 
+  /**
+   * Fetches and imports the file. Resolves once it's loaded.
+   *
+   * @throws If there's no `src` or `buffer`, or the file fails to load, after
+   *   firing {@link EventType.LoadError}.
+   */
   public async init() {
     // If no source file url specified, it's a bust
     if (!this.src && !this.buffer) {
@@ -2249,9 +2561,10 @@ export class RiveFile implements rc.FinalizableTarget {
   }
 
   /**
-   * Subscribe to Rive-generated events
-   * @param type the type of event to subscribe to
-   * @param callback callback to fire when the event occurs
+   * Subscribes to an event type.
+   *
+   * @param type - The type of event to subscribe to.
+   * @param callback - Called each time the event occurs.
    */
   public on(type: EventType, callback: EventCallback) {
     this.eventManager.add({
@@ -2261,9 +2574,10 @@ export class RiveFile implements rc.FinalizableTarget {
   }
 
   /**
-   * Unsubscribes from a Rive-generated event
-   * @param type the type of event to unsubscribe from
-   * @param callback the callback to unsubscribe
+   * Unsubscribes a callback from an event type.
+   *
+   * @param type - The type of event to unsubscribe from.
+   * @param callback - The callback to unsubscribe.
    */
   public off(type: EventType, callback: EventCallback) {
     this.eventManager.remove({
@@ -2272,6 +2586,12 @@ export class RiveFile implements rc.FinalizableTarget {
     });
   }
 
+  /**
+   * Releases the file, its bindable artboards and its event subscriptions.
+   * Call it when you're done with the file, after cleaning up every
+   * {@link Rive} instance that uses it: each holds a reference to the file
+   * until then, and this call drops one of them.
+   */
   public cleanup() {
     this.referenceCount -= 1;
     if (this.referenceCount <= 0) {
@@ -2371,15 +2691,16 @@ export class RiveFile implements rc.FinalizableTarget {
   }
 
   /**
-   * Unsubscribes all Rive listeners from an event type, or everything if no type is
-   * given
-   * @param type the type of event to unsubscribe from, or all types if
-   * undefined
+   * Unsubscribes every callback from an event type, or from all types.
+   *
+   * @param type - The type of event to unsubscribe from. Leave out for all
+   *   types.
    */
   public removeAllRiveEventListeners(type?: EventType) {
     this.eventManager.removeAll(type);
   }
 
+  /** @internal The native file, counting a new reference to it. */
   public getInstance(): rc.File {
     if (this.file !== null) {
       this.referenceCount += 1;
@@ -2387,6 +2708,7 @@ export class RiveFile implements rc.FinalizableTarget {
     }
   }
 
+  /** @internal Cleans up the file once nothing references it. */
   public destroyIfUnused() {
     if (this.referenceCount <= 0) {
       this.cleanup();
@@ -2406,10 +2728,12 @@ export class RiveFile implements rc.FinalizableTarget {
   }
 
   /**
-   * @deprecated This function is deprecated. For better stability and memory management
-   * use `getBindableArtboard()` instead.
-   * @param {string} name - The name of the artboard.
-   * @returns {Artboard} The artboard to bind to.
+   * An artboard of the file, for binding to an artboard property.
+   *
+   * @param name - The name of the artboard.
+   * @returns The artboard, if the file has one with that name.
+   * @deprecated Use {@link RiveFile.getBindableArtboard} instead, for better
+   *   stability and memory management.
    */
   public getArtboard(name: string): Artboard | null {
     const nativeArtboard = this.file.artboardByName(name);
@@ -2418,16 +2742,25 @@ export class RiveFile implements rc.FinalizableTarget {
     }
   }
 
+  /**
+   * An artboard of the file, for binding to an artboard property.
+   *
+   * @param name - The name of the artboard.
+   * @returns The artboard, or `null` if the file has no artboard with that
+   *   name.
+   */
   public getBindableArtboard(name: string): BindableArtboard | null {
     const nativeArtboard = this.file.bindableArtboardByName(name);
     return this.createBindableArtboard(nativeArtboard);
   }
 
+  /** The file's default artboard, for binding to an artboard property. */
   public getDefaultBindableArtboard(): BindableArtboard | null {
     const nativeArtboard = this.file.bindableArtboardDefault();
     return this.createBindableArtboard(nativeArtboard);
   }
 
+  /** @internal Wraps a native artboard for binding. */
   public internalBindableArtboardFromArtboard(
     artboard: rc.Artboard,
   ): BindableArtboard | null {
@@ -2436,6 +2769,12 @@ export class RiveFile implements rc.FinalizableTarget {
     return this.createBindableArtboard(nativeBindableArtboard);
   }
 
+  /**
+   * A view model of the file, by name.
+   *
+   * @param name - The name of the view model.
+   * @returns The view model, or `null` if the file has none with that name.
+   */
   public viewModelByName(name: string): ViewModel | null {
     const viewModel = this.file.viewModelByName(name);
     if (viewModel !== null) {
@@ -2444,14 +2783,13 @@ export class RiveFile implements rc.FinalizableTarget {
     return null;
   }
 
-  /**
-   * @returns the names of the file's global view models, in file order.
-   */
+  /** The names of the file's global view models, in file order. */
   public globalViewModelNames(): string[] {
     return this.file.globalViewModelNames();
   }
 }
 
+/** Loads a Rive file and plays one of its artboards on a canvas. */
 export class Rive {
   // Canvas in which to render the artboard
   private readonly canvas: HTMLCanvasElement | OffscreenCanvas;
@@ -2552,15 +2890,15 @@ export class Rive {
     "Attempt to use file after calling cleanup.";
 
   /**
-   * Deprecation warnings to silence, by {@link DeprecationId}. Each warning
-   * prints the id needed to silence it, so you can copy it out of the console.
+   * The deprecation warnings to silence, by {@link DeprecationId}. Each
+   * warning prints the id that silences it, so you can copy it out of the
+   * console. Assigning replaces the whole list. There's no option to silence
+   * everything.
    *
+   * @example
    * ```ts
    * Rive.suppressDeprecationWarnings = ["rive-events", "text-runs"];
    * ```
-   *
-   * Assigning replaces the whole list.
-   * There is no option to silence everything
    */
   public static get suppressDeprecationWarnings(): readonly DeprecationId[] {
     return Object.freeze(Array.from(suppressedDeprecations));
@@ -2713,12 +3051,33 @@ export class Rive {
   // When true, emits performance.mark/measure entries for load and render.
   private enablePerfMarks: boolean = false;
 
-  // Durations to generate a frame for the last second. Used for performance profiling.
+  /** @internal How long each frame of the last second took, for profiling. */
   public durations: number[] = [];
+  /** @internal When each frame of the last second ended, for profiling. */
   public frameTimes: number[] = [];
+  /** @internal Frames drawn since this instance was created. */
   public frameCount = 0;
+  /**
+   * Whether touch drags on the canvas still scroll the page. Set from
+   * {@link RiveParameters.isTouchScrollEnabled}.
+   */
   public isTouchScrollEnabled = false;
 
+  /**
+   * Starts loading the file and draws it on the canvas once loaded.
+   *
+   * @param params - The file, canvas and playback options.
+   * @example
+   * ```ts
+   * const rive = new Rive({
+   *   src: "/vehicles.riv",
+   *   canvas: document.getElementById("canvas") as HTMLCanvasElement,
+   *   autoplay: true,
+   *   autoBind: true,
+   *   onLoad: () => rive.resizeDrawingSurfaceToCanvas(),
+   * });
+   * ```
+   */
   constructor(params: RiveParameters) {
     this._boundDraw = this.draw.bind(this);
     if (typeof document !== 'undefined') {
@@ -2830,11 +3189,16 @@ export class Rive {
     });
   }
 
+  /** The number of view models in the file. */
   public get viewModelCount(): number {
     return this.file.viewModelCount();
   }
 
-  // Alternative constructor to build a Rive instance from an interface/object
+  /**
+   * Creates a Rive instance from options.
+   *
+   * @deprecated Use `new Rive(params)` instead.
+   */
   public static new(params: RiveParameters): Rive {
     warnOnce(
       DeprecationKeys.legacyConstructors,
@@ -2844,10 +3208,12 @@ export class Rive {
   }
 
   /**
-   * @experimental Turns on semantics and the accessibility overlay for this
-   * instance. Idempotent; safe to call before or after load. Use this to drive
-   * a consumer-controlled accessibility toggle when constructed with the
-   * default {@link SemanticMode.Disabled}.
+   * Turns on semantics and the accessibility overlay for this instance. Safe
+   * to call more than once, before or after load. Use it for an accessibility
+   * toggle in your app when the instance was created with the default
+   * {@link SemanticMode.Disabled}.
+   *
+   * @experimental
    */
   public enableSemantics(): void {
     this.wake();
@@ -3077,10 +3443,13 @@ export class Rive {
   }
 
   /**
-   * Setup Rive Listeners on the canvas
-   * @param riveListenerOptions - Enables TouchEvent events on the canvas. Set to true to allow
-   * touch scrolling on the canvas element on touch-enabled devices
-   * i.e. { isTouchScrollEnabled: true }
+   * Attaches the pointer, keyboard and gamepad listeners that feed the
+   * playing state machines, replacing any already attached. Playback calls
+   * this for you.
+   *
+   * @param riveListenerOptions - Overrides for this setup. Pass
+   *   `{ isTouchScrollEnabled: true }` to let touch drags on the canvas scroll
+   *   the page; leave out to use {@link RiveParameters.isTouchScrollEnabled}.
    */
   public setupRiveListeners(
     riveListenerOptions?: SetupRiveListenersOptions,
@@ -3260,7 +3629,8 @@ export class Rive {
   };
 
   /**
-   * Remove Rive Listeners setup on the canvas
+   * Removes the listeners {@link Rive.setupRiveListeners} attached to the
+   * canvas.
    */
   public removeRiveListeners(): void {
     if (this.eventCleanup) {
@@ -3665,7 +4035,10 @@ export class Rive {
     }
   }
 
-  // Draws the current artboard frame
+  /**
+   * Draws a frame of the current artboard. Call it after changes the runtime
+   * can't see, such as setting `canvas.width` directly.
+   */
   public drawFrame() {
     // A settled instance resumes its loop from this frame, and a frame that
     // called this from a callback doesn't settle.
@@ -4236,10 +4609,15 @@ export class Rive {
     );
   }
 
+  /** The number of frames drawn in the last second. */
   public get fps() {
     return this.durations.length;
   }
 
+  /**
+   * The average time to draw a frame over the last second, in milliseconds.
+   * A string with 4 decimal places, or `0` before any frame is drawn.
+   */
   public get frameTime() {
     if (this.durations.length === 0) {
       return 0;
@@ -4250,12 +4628,10 @@ export class Rive {
   }
 
   /**
-   * Cleans up all Wasm-generated objects that need to be manually destroyed:
-   * artboard instances, animation instances, state machine instances,
-   * renderer instance, file and runtime.
-   *
-   * Once this is called, you will need to initialise a new instance of the
-   * Rive class
+   * Frees every native object this instance holds: the artboard, animation
+   * and state machine instances and the renderer. It releases its reference
+   * to the file, which is freed once nothing else uses it. Create a new
+   * {@link Rive} instance to show the graphic again.
    */
   public cleanup() {
     if (this._enableSettling && !this.destroyed) {
@@ -4329,8 +4705,8 @@ export class Rive {
   }
 
   /**
-   * Cleans up the Renderer object. Only call this API if you no longer
-   * need to render Rive content in your session.
+   * Frees the renderer. Only call it when you no longer need to render Rive
+   * content on the page.
    */
   public deleteRiveRenderer() {
     this.stopXR();
@@ -4345,21 +4721,22 @@ export class Rive {
   }
 
   /**
-   * @experimental This API is early and may encounter breaking behavior change without a major version bump
+   * Whether this instance is rendering through a deferred session. False
+   * whenever a fallback ran, whatever was requested.
    *
-   * Whether this instance is rendering through a deferred session. False whenever
-   * a fallback ran, whatever was requested.
+   * @experimental
    */
   public get deferredRendererActive(): boolean {
     return this.renderer?.deferredActive?.() ?? false;
   }
 
   /**
-   * @experimental This API is early and may encounter breaking behavior change without a major version bump
+   * The number of pipelines this content made that are still building on
+   * WebGL. 0 where builds don't run in the background, or the context failed
+   * or was lost. Otherwise above 0 until a frame that needs them draws, a
+   * lane's held frame aside.
    *
-   * Pipelines this content made that are still building on WebGL; 0 where
-   * builds don't run in the background or the context failed or was lost.
-   * Else above 0 until a frame needing them draws, a lane's held frame aside.
+   * @experimental
    */
   public get pendingShaderBuilds(): number {
     return this.renderer?.pendingShaderBuilds?.() ?? 0;
@@ -4371,11 +4748,9 @@ export class Rive {
   }
 
   /**
-   * Cleans up any Wasm-generated objects that need to be manually destroyed:
-   * artboard instances, animation instances, state machine instances.
-   *
-   * Once this is called, things will need to be reinitialized or bad things
-   * might happen.
+   * Frees the animation and state machine instances and detaches input
+   * listeners. Don't play or draw until you call {@link Rive.reset} or
+   * {@link Rive.load}.
    */
   public cleanupInstances() {
     if (this.eventCleanup !== null) {
@@ -4421,14 +4796,13 @@ export class Rive {
   }
 
   /**
-   * Returns a string from a given text run node name, or undefined if the text run
-   * cannot be queried.
+   * The text of a named text run on the active artboard.
    *
-   * @deprecated Text run APIs are deprecated: use data binding instead. See
-   * {@link https://rive.app/docs/editor/data-binding/migration-guide#updating-text-runs-at-runtime}
-   * for how to migrate.
-   * @param textRunName - Name of the text run node associated with a text object
-   * @returns - String value of the text run node or undefined
+   * @param textRunName - The name of the text run.
+   * @returns The text, or `undefined` if there's no text run with that name.
+   * @deprecated Text run APIs are deprecated and will be removed in a future
+   *   major version. Use data binding instead. See
+   *   {@link https://rive.app/docs/editor/data-binding/migration-guide#updating-text-runs-at-runtime}.
    */
   public getTextRunValue(textRunName: string): string | undefined {
     warnOnce(DeprecationKeys.textRuns, textRunsDeprecationWarning);
@@ -4437,13 +4811,14 @@ export class Rive {
   }
 
   /**
-   * Sets a text value for a given text run node name if possible
+   * Sets the text of a named text run on the active artboard. Does nothing if
+   * there's no text run with that name.
    *
-   * @deprecated Text run APIs are deprecated: use data binding instead. See
-   * {@link https://rive.app/docs/editor/data-binding/migration-guide#updating-text-runs-at-runtime}
-   * for how to migrate.
-   * @param textRunName - Name of the text run node associated with a text object
-   * @param textRunValue - String value to set on the text run node
+   * @param textRunName - The name of the text run.
+   * @param textRunValue - The text to set.
+   * @deprecated Text run APIs are deprecated and will be removed in a future
+   *   major version. Use data binding instead. See
+   *   {@link https://rive.app/docs/editor/data-binding/migration-guide#updating-text-runs-at-runtime}.
    */
   public setTextRunValue(textRunName: string, textRunValue: string): void {
     this.wake();
@@ -4470,13 +4845,14 @@ export class Rive {
   }
 
   /**
-   * Plays specified animations or state machines; if none specified, it
-   * unpauses everything.
-   * @param animationNames Animation or state machine name(s) to play.
-   * 
-   * Deprecated usage: passing linear animation names (control playback with a
-   * state machine instead) and passing an array of names (this parameter
-   * becomes a single string in the next major version).
+   * Plays the named state machine, or resumes everything when you leave out
+   * the name. Called before load, it runs once the file loads.
+   *
+   * @param animationNames - The state machine to play. Passing linear
+   *   animation names, or an array of names, is deprecated: control playback
+   *   with a state machine, and pass one name, the only form the next major
+   *   version accepts.
+   * @param autoplay - Ignored. Kept for backward compatibility.
    */
   public play(animationNames?: string | string[], autoplay?: true): void {
     warnIfNamesArray(animationNames, "play");
@@ -4501,13 +4877,13 @@ export class Rive {
   }
 
   /**
-   * Pauses specified animations or state machines; if none specified, pauses
-   * all.
-   * @param animationNames Animation or state machine name(s) to pause.
-   * 
-   * Deprecated usage: passing linear animation names (control playback with a
-   * state machine instead) and passing an array of names (this parameter
-   * becomes a single string in the next major version).
+   * Pauses the named state machine, or everything when you leave out the
+   * name. Called before load, it runs once the file loads.
+   *
+   * @param animationNames - The state machine to pause. Passing linear
+   *   animation names, or an array of names, is deprecated: control playback
+   *   with a state machine, and pass one name, the only form the next major
+   *   version accepts.
    */
   public pause(animationNames?: string | string[]): void {
     warnIfNamesArray(animationNames, "pause");
@@ -4530,10 +4906,14 @@ export class Rive {
   }
 
   /**
-   * Scrubs specified animations to the given time; if none specified, scrubs
-   * all of them.
-   * @deprecated `scrub()` will be removed in a future major version: use a
-   * state machine to control playback instead
+   * Moves the named playing or paused linear animations to a time and draws
+   * a frame.
+   *
+   * @param animationNames - The animations to scrub. With none, nothing
+   *   moves.
+   * @param value - The time to move to, in seconds.
+   * @deprecated `scrub()` is deprecated and will be removed in a future major
+   *   version. Use a state machine to control playback instead.
    */
   public scrub(animationNames?: string | string[], value?: number): void {
     warnOnce(
@@ -4557,13 +4937,13 @@ export class Rive {
   }
 
   /**
-   * Stops specified animations or state machines; if none specified, stops
-   * them all.
-   * @param animationNames Animation or state machine name(s) to stop.
-   * 
-   * Deprecated usage: passing linear animation names (control playback with a
-   * state machine instead) and passing an array of names (this parameter
-   * becomes a single string in the next major version).
+   * Stops the named state machine, or everything when you leave out the name,
+   * and frees its instance. Called before load, it runs once the file loads.
+   *
+   * @param animationNames - The state machine to stop. Passing linear
+   *   animation names, or an array of names, is deprecated: control playback
+   *   with a state machine, and pass one name, the only form the next major
+   *   version accepts.
    */
   public stop(animationNames?: string | string[] | undefined): void {
     warnIfNamesArray(animationNames, "stop");
@@ -4590,11 +4970,12 @@ export class Rive {
   }
 
   /**
-   * Resets the animation
-   * @param artboard the name of the artboard, or default if none given
-   * @param stateMachine the name of the state machine for playback
-   * @param autoplay whether to autoplay when reset, defaults to false
+   * Stops playback and re-creates the artboard from the file, discarding its
+   * current state. Options you leave out fall back to the file's defaults, not
+   * to what was playing before.
    *
+   * @param params - What to reset to. Leave out to load the file's default
+   *   artboard, paused.
    */
   public reset(params?: RiveResetParameters): void {
     // Get the current artboard, animations, state machines, and playback states
@@ -4628,7 +5009,13 @@ export class Rive {
     }
   }
 
-  // Loads a new Rive file, keeping listeners in place
+  /**
+   * Stops playback and loads a new file, keeping the event subscriptions.
+   *
+   * @param params - The file to load and how to play it.
+   * @throws If `params` has no `src`, `buffer` or `riveFile`. Playback is left
+   *   running.
+   */
   public load(params: RiveLoadParameters): void {
     // Before stop(), so a call with no source leaves playback running.
     if (!params.src && !params.buffer && !params.riveFile) {
@@ -4641,7 +5028,10 @@ export class Rive {
     this.init(params);
   }
 
-  // Sets a new layout
+  /**
+   * The layout the artboard is drawn with. Treat it as immutable: to change
+   * it, set a new {@link Layout}, for example from {@link Layout.copyWith}.
+   */
   public set layout(layout: Layout) {
     this.wake();
     this._layout = layout;
@@ -4657,18 +5047,14 @@ export class Rive {
     }
   }
 
-  /**
-   * Returns the current layout. Note that layout should be treated as
-   * immutable. If you want to change the layout, create a new one use the
-   * layout setter
-   */
   public get layout() {
     return this._layout;
   }
 
   /**
-   * Sets the layout bounds to the current canvas size; this is typically called
-   * when the canvas is resized
+   * Sets the layout's bounds to the canvas's current size. Call it after you
+   * resize the canvas yourself; {@link Rive.resizeDrawingSurfaceToCanvas}
+   * calls it for you.
    */
   public resizeToCanvas() {
     this.wake();
@@ -4683,15 +5069,16 @@ export class Rive {
   }
 
   /**
-   * Accounts for devicePixelRatio as a multiplier to render the size of the canvas drawing surface.
-   * Uses the size of the backing canvas to set new width/height attributes. Need to re-render
-   * and resize the layout to match the new drawing surface afterwards.
-   * Useful function for consumers to include in a window resize listener.
+   * Sizes the canvas's drawing surface to its displayed (CSS) size times the
+   * device pixel ratio, so it renders sharply, then resizes the layout to
+   * match and draws a frame. Call it from a window resize listener.
    *
-   * This method will set the {@link devicePixelRatioUsed} property.
+   * Sets {@link Rive.devicePixelRatioUsed}. With a {@link Layout.fit} of
+   * {@link Fit.Layout}, also sets the artboard's size. Does nothing for an
+   * `OffscreenCanvas`.
    *
-   * Optionally, you can provide a {@link customDevicePixelRatio} to provide a
-   * custom value.
+   * @param customDevicePixelRatio - The ratio to use instead of
+   *   `window.devicePixelRatio`.
    */
   public resizeDrawingSurfaceToCanvas(customDevicePixelRatio?: number) {
     if (this.canvas instanceof HTMLCanvasElement && !!window) {
@@ -4714,37 +5101,35 @@ export class Rive {
     }
   }
 
-  // Returns the animation source, which may be undefined
+  /** The `src` URL the file was loaded from, or `undefined` for a buffer. */
   public get source(): string {
     return this.src;
   }
 
-  /**
-   * Returns the name of the active artboard
-   */
+  /** The name of the active artboard, or `""` before load. */
   public get activeArtboard(): string {
     return this.artboard ? this.artboard.name : "";
   }
 
   /**
-   * Returns the semantic tree model when semantics are enabled, or null.
-   * The overlay and external consumers use this to inspect the
-   * current state of the semantic tree.
+   * The semantic tree model, or `null` when semantics are off. The overlay
+   * and your code can use it to inspect the current semantic tree.
    */
   public get semanticTree(): SemanticTreeModel | null {
     return this._semanticTree;
   }
 
   /**
-   * Returns the accessibility overlay when semantics are enabled, or null.
-   * External consumers can use this to inspect the
-   * current state of the accessibility overlay for this instance.
+   * The accessibility overlay, or `null` when semantics are off. Use it to
+   * inspect this instance's overlay.
    */
   public get accessibilityOverlay(): AccessibilityOverlay | null {
     return this._accessibilityOverlay;
   }
 
-  // Returns a list of animation names on the chosen artboard
+  /**
+   * The names of the active artboard's linear animations. Empty before load.
+   */
   public get animationNames(): string[] {
     // If the file's not loaded, we got nothing to return
     if (!this.loaded || !this.artboard) {
@@ -4757,9 +5142,7 @@ export class Rive {
     return animationNames;
   }
 
-  /**
-   * Returns a list of state machine names from the current artboard
-   */
+  /** The names of the active artboard's state machines. Empty before load. */
   public get stateMachineNames(): string[] {
     // If the file's not loaded, we got nothing to return
     if (!this.loaded || !this.artboard) {
@@ -4773,16 +5156,14 @@ export class Rive {
   }
 
   /**
-   * Returns the inputs for the specified instanced state machine, or an empty
-   * list if the name is invalid or the state machine is not instanced. Returns
-   * undefined if the file is not loaded yet.
-   * 
-   * @deprecated State machine inputs are deprecated: use data binding
-   * properties instead. See
-   * {@link https://rive.app/docs/editor/data-binding/migration-guide#state-machine-inputs}
-   * for how to migrate.
-   * @param name the state machine name
-   * @returns the inputs for the named state machine or undefined
+   * The inputs of a playing or paused state machine.
+   *
+   * @param name - The name of the state machine.
+   * @returns The inputs, or `undefined` if no state machine with that name is
+   *   playing or paused, or before load.
+   * @deprecated State machine inputs are deprecated and will be removed in a
+   *   future major version. Use data binding instead. See
+   *   {@link https://rive.app/docs/editor/data-binding/migration-guide#state-machine-inputs}.
    */
   public stateMachineInputs(name: string): StateMachineInput[] | undefined {
     warnOnce(
@@ -4826,14 +5207,14 @@ export class Rive {
   }
 
   /**
-   * Set the boolean input with the provided name at the given path with value
-   * @deprecated State machine inputs are deprecated: use data binding
-   * properties instead. See
-   * {@link https://rive.app/docs/editor/data-binding/migration-guide#state-machine-inputs}
-   * for how to migrate.
-   * @param input the state machine input name
-   * @param value the value to set the input to
-   * @param path the path the input is located at an artboard level
+   * Sets a boolean input of a nested artboard's state machine.
+   *
+   * @param inputName - The name of the boolean input.
+   * @param value - The value to set it to.
+   * @param path - The path of the nested artboard the input is in.
+   * @deprecated State machine inputs are deprecated and will be removed in a
+   *   future major version. Use data binding instead. See
+   *   {@link https://rive.app/docs/editor/data-binding/migration-guide#state-machine-inputs}.
    */
   public setBooleanStateAtPath(
     inputName: string,
@@ -4858,14 +5239,14 @@ export class Rive {
   }
 
   /**
-   * Set the number input with the provided name at the given path with value
-   * @deprecated State machine inputs are deprecated: use data binding
-   * properties instead. See
-   * {@link https://rive.app/docs/editor/data-binding/migration-guide#state-machine-inputs}
-   * for how to migrate.
-   * @param input the state machine input name
-   * @param value the value to set the input to
-   * @param path the path the input is located at an artboard level
+   * Sets a number input of a nested artboard's state machine.
+   *
+   * @param inputName - The name of the number input.
+   * @param value - The value to set it to.
+   * @param path - The path of the nested artboard the input is in.
+   * @deprecated State machine inputs are deprecated and will be removed in a
+   *   future major version. Use data binding instead. See
+   *   {@link https://rive.app/docs/editor/data-binding/migration-guide#state-machine-inputs}.
    */
   public setNumberStateAtPath(inputName: string, value: number, path: string) {
     this.wake();
@@ -4886,13 +5267,13 @@ export class Rive {
   }
 
   /**
-   * Fire the trigger with the provided name at the given path
-   * @deprecated State machine inputs are deprecated: use data binding
-   * properties instead. See
-   * {@link https://rive.app/docs/editor/data-binding/migration-guide#state-machine-inputs}
-   * for how to migrate.
-   * @param input the state machine input name
-   * @param path the path the input is located at an artboard level
+   * Fires a trigger input of a nested artboard's state machine.
+   *
+   * @param inputName - The name of the trigger input.
+   * @param path - The path of the nested artboard the input is in.
+   * @deprecated State machine inputs are deprecated and will be removed in a
+   *   future major version. Use data binding instead. See
+   *   {@link https://rive.app/docs/editor/data-binding/migration-guide#state-machine-inputs}.
    */
   public fireStateAtPath(inputName: string, path: string) {
     this.wake();
@@ -4942,25 +5323,16 @@ export class Rive {
   }
 
   /**
-   * Retrieves the text value for a specified text run at a given path
-   * @param textName The name of the text run
-   * @param path The path to the text run within the artboard
-   * @returns The text value of the text run, or undefined if not found
+   * The text of a named text run in a nested artboard. Logs a warning if
+   * there's no such text run.
    *
-   * @example
-   * // Get the text value for a text run named "title" at one nested artboard deep
-   * const titleText = riveInstance.getTextRunValueAtPath("title", "artboard1");
-   *
-   * @example
-   * // Get the text value for a text run named "subtitle" within a nested group two artboards deep
-   * const subtitleText = riveInstance.getTextRunValueAtPath("subtitle", "group/nestedGroup");
-   *
-   * @remarks
-   * If the text run cannot be found at the specified path, a warning will be logged to the console.
-   *
-   * @deprecated Text run APIs are deprecated: use data binding instead. See
-   * {@link https://rive.app/docs/editor/data-binding/migration-guide#updating-text-runs-at-runtime}
-   * for how to migrate.
+   * @param textName - The name of the text run.
+   * @param path - The `/`-separated path of the nested artboard the text run
+   *   is in: `"artboard1"` one level deep, `"group/nestedGroup"` two.
+   * @returns The text, or `undefined` if there's no such text run.
+   * @deprecated Text run APIs are deprecated and will be removed in a future
+   *   major version. Use data binding instead. See
+   *   {@link https://rive.app/docs/editor/data-binding/migration-guide#updating-text-runs-at-runtime}.
    */
   public getTextRunValueAtPath(
     textName: string,
@@ -4978,26 +5350,16 @@ export class Rive {
   }
 
   /**
-   * Sets the text value for a specified text run at a given path
-   * @param textName The name of the text run
-   * @param value The new text value to set
-   * @param path The path to the text run within the artboard
-   * @returns void
+   * Sets the text of a named text run in a nested artboard. Logs a warning if
+   * there's no such text run.
    *
-   * @example
-   * // Set the text value for a text run named "title" at one nested artboard deep
-   * riveInstance.setTextRunValueAtPath("title", "New Title", "artboard1");
-   *
-   * @example
-   * // Set the text value for a text run named "subtitle" within a nested group two artboards deep
-   * riveInstance.setTextRunValueAtPath("subtitle", "New Subtitle", "group/nestedGroup");
-   *
-   * @remarks
-   * If the text run cannot be found at the specified path, a warning will be logged to the console.
-   *
-   * @deprecated Text run APIs are deprecated: use data binding instead. See
-   * {@link https://rive.app/docs/editor/data-binding/migration-guide#updating-text-runs-at-runtime}
-   * for how to migrate.
+   * @param textName - The name of the text run.
+   * @param value - The text to set.
+   * @param path - The `/`-separated path of the nested artboard the text run
+   *   is in: `"artboard1"` one level deep, `"group/nestedGroup"` two.
+   * @deprecated Text run APIs are deprecated and will be removed in a future
+   *   major version. Use data binding instead. See
+   *   {@link https://rive.app/docs/editor/data-binding/migration-guide#updating-text-runs-at-runtime}.
    */
   public setTextRunValueAtPath(textName: string, value: string, path: string) {
     this.wake();
@@ -5012,7 +5374,7 @@ export class Rive {
     run.text = value;
   }
 
-  // Returns a list of playing machine names
+  /** The names of the playing state machines. Empty before load. */
   public get playingStateMachineNames(): string[] {
     // If the file's not loaded, we got nothing to return
     if (!this.loaded) {
@@ -5023,7 +5385,7 @@ export class Rive {
       .map((m) => m.name);
   }
 
-  // Returns a list of playing animation names
+  /** The names of the playing linear animations. Empty before load. */
   public get playingAnimationNames(): string[] {
     // If the file's not loaded, we got nothing to return
     if (!this.loaded) {
@@ -5032,7 +5394,7 @@ export class Rive {
     return this.animator.animations.filter((a) => a.playing).map((a) => a.name);
   }
 
-  // Returns a list of paused animation names
+  /** The names of the paused linear animations. Empty before load. */
   public get pausedAnimationNames(): string[] {
     // If the file's not loaded, we got nothing to return
     if (!this.loaded) {
@@ -5043,10 +5405,7 @@ export class Rive {
       .map((a) => a.name);
   }
 
-  /**
-   *  Returns a list of paused machine names
-   * @returns a list of state machine names that are paused
-   */
+  /** The names of the paused state machines. Empty before load. */
   public get pausedStateMachineNames(): string[] {
     // If the file's not loaded, we got nothing to return
     if (!this.loaded) {
@@ -5057,46 +5416,41 @@ export class Rive {
       .map((m) => m.name);
   }
 
-  /**
-   * @returns true if any animation is playing
-   */
+  /** Whether any state machine or animation is playing. */
   public get isPlaying(): boolean {
     return this.animator.isPlaying;
   }
 
   /**
-   * @returns true if all instanced animations are paused
+   * Whether there's at least one state machine or animation and none of them
+   * are playing.
    */
   public get isPaused(): boolean {
     return this.animator.isPaused;
   }
 
   /**
-   * @returns true if no animations are playing or paused
+   * Whether there are no state machines or animations, playing or paused:
+   * before load, or after calling {@link Rive.stop} with no names.
    */
   public get isStopped(): boolean {
     return this.animator?.isStopped ?? true;
   }
 
-  /**
-   * @returns the bounds of the current artboard, or undefined if the artboard
-   * isn't loaded yet.
-   */
+  /** The active artboard's bounds, or `undefined` before load. */
   public get bounds(): Bounds {
     return this.artboard ? this.artboard.bounds : undefined;
   }
 
   /**
-   * Subscribe to Rive-generated events
+   * Subscribes to an event type.
    *
-   * Note: subscribing to {@link EventType.RiveEvent},
-   * {@link EventType.StateChange}, or {@link EventType.Loop} is deprecated;
-   * use data binding instead. See
-   * {@link https://rive.app/docs/runtimes/web/rive-events} (Rive Events) and
-   * {@link https://rive.app/docs/editor/data-binding/migration-guide} for how
-   * to migrate Rive graphics to a data binding workflow instead.
-   * @param type the type of event to subscribe to
-   * @param callback callback to fire when the event occurs
+   * Subscribing to {@link EventType.RiveEvent}, {@link EventType.StateChange}
+   * or {@link EventType.Loop} is deprecated: use data binding instead. See
+   * {@link https://rive.app/docs/editor/data-binding/migration-guide#communicating-with-code-via-events}.
+   *
+   * @param type - The type of event to subscribe to.
+   * @param callback - Called each time the event occurs.
    */
   public on(type: EventType, callback: EventCallback) {
     if (type === EventType.RiveEvent) {
@@ -5116,9 +5470,10 @@ export class Rive {
   }
 
   /**
-   * Unsubscribes from a Rive-generated event
-   * @param type the type of event to unsubscribe from
-   * @param callback the callback to unsubscribe
+   * Unsubscribes a callback from an event type.
+   *
+   * @param type - The type of event to unsubscribe from.
+   * @param callback - The callback to unsubscribe.
    */
   public off(type: EventType, callback: EventCallback) {
     this.eventManager.remove({
@@ -5128,9 +5483,11 @@ export class Rive {
   }
 
   /**
-   * Unsubscribes from a Rive-generated event
-   * @deprecated
-   * @param callback the callback to unsubscribe from
+   * Unsubscribes a callback from an event type.
+   *
+   * @param type - The type of event to unsubscribe from.
+   * @param callback - The callback to unsubscribe.
+   * @deprecated Use {@link Rive.off} instead.
    */
   public unsubscribe(type: EventType, callback: EventCallback) {
     warnOnce(
@@ -5141,21 +5498,21 @@ export class Rive {
   }
 
   /**
-   * Unsubscribes all Rive listeners from an event type, or everything if no type is
-   * given
-   * @param type the type of event to unsubscribe from, or all types if
-   * undefined
+   * Unsubscribes every callback from an event type, or from all types.
+   *
+   * @param type - The type of event to unsubscribe from. Leave out for all
+   *   types.
    */
   public removeAllRiveEventListeners(type?: EventType) {
     this.eventManager.removeAll(type);
   }
 
   /**
-   * Unsubscribes all listeners from an event type, or everything if no type is
-   * given
-   * @deprecated
-   * @param type the type of event to unsubscribe from, or all types if
-   * undefined
+   * Unsubscribes every callback from an event type, or from all types.
+   *
+   * @param type - The type of event to unsubscribe from. Leave out for all
+   *   types.
+   * @deprecated Use {@link Rive.removeAllRiveEventListeners} instead.
    */
   public unsubscribeAll(type?: EventType) {
     warnOnce(
@@ -5166,13 +5523,12 @@ export class Rive {
   }
 
   /**
-   * Stops the rendering loop; this is different from pausing in that it doesn't
-   * change the state of any animation. It stops rendering from occurring. This
-   * is designed for situations such as when Rive isn't visible.
+   * Stops the render loop, for example while the graphic isn't visible.
+   * Unlike {@link Rive.pause}, it doesn't change playback state.
    *
-   * The only way to start rendering again is to call `startRendering`.
-   * Animations that are marked as playing will start from the position that
-   * they would have been at if rendering had not been stopped.
+   * Only {@link Rive.startRendering} starts the loop again. Playing state
+   * machines and animations then continue from where they would have been if
+   * rendering had never stopped.
    */
   public stopRendering() {
     this._explicitlyStoppedRendering = true;
@@ -5187,8 +5543,8 @@ export class Rive {
   }
 
   /**
-   * Starts the rendering loop if it has been previously stopped. If the
-   * renderer is already active, then this will have zero effect.
+   * Starts the render loop again after {@link Rive.stopRendering}. Does
+   * nothing if it's already running.
    */
   public startRendering() {
     this._explicitlyStoppedRendering = false;
@@ -5196,9 +5552,9 @@ export class Rive {
   }
 
   /**
-   * True while `enableSettling` has stopped the render loop because every
-   * playing state machine has nothing left to animate. Not set by `pause()`
-   * or `stopRendering()`.
+   * Whether {@link RiveParameters.enableSettling} has stopped the render loop
+   * because every playing state machine has nothing left to animate. Not set
+   * by {@link Rive.pause} or {@link Rive.stopRendering}.
    */
   public get isSettled(): boolean {
     return this.isInSettledInstances && !!this.animator?.isPlaying;
@@ -5430,24 +5786,25 @@ export class Rive {
   }
 
   /**
-   * Enables frames-per-second (FPS) reporting for the runtime
-   * If no callback is provided, Rive will append a fixed-position div at the top-right corner of
-   * the page with the FPS reading
-   * @param fpsCallback - Callback from the runtime during the RAF loop that supplies the FPS value
+   * Turns on frames-per-second reporting for the runtime.
+   *
+   * @param fpsCallback - Called about once a second with the measured frames
+   *   per second. Leave out to show the reading in a fixed box at the top
+   *   right of the page.
    */
   public enableFPSCounter(fpsCallback?: FPSCallback) {
     this.runtime.enableFPSCounter(fpsCallback);
   }
 
-  /**
-   * Disables frames-per-second (FPS) reporting for the runtime
-   */
+  /** Turns off frames-per-second reporting. */
   public disableFPSCounter() {
     this.runtime.disableFPSCounter();
   }
 
   /**
-   * Returns the contents of a Rive file: the artboards, animations, and state machines
+   * The file's artboards, with each one's animations and state machines.
+   * Decodes every artboard of a file loaded with
+   * {@link RiveFileParameters.deferDecoding}.
    */
   public get contents(): RiveFileContents {
     if (!this.loaded) {
@@ -5490,7 +5847,8 @@ export class Rive {
   }
 
   /**
-   * Getter / Setter for the volume of the artboard
+   * The artboard's audio volume, before the system volume is applied.
+   * Setting it changes the artboard's volume.
    */
   public get volume(): number {
     if (this.artboard && this.artboard.volume !== this._volume) {
@@ -5507,14 +5865,11 @@ export class Rive {
   }
 
   /**
-   * The width of the artboard.
+   * The width of the artboard. 0 before load, unless you've set it.
    *
-   * This will return 0 if the artboard is not loaded yet and a custom
-   * width has not been set.
-   *
-   * Do not set this value manually when using {@link resizeDrawingSurfaceToCanvas}
-   * with a {@link Layout.fit} of {@link Fit.Layout}, as the artboard width is
-   * automatically set.
+   * Don't set it yourself when you use
+   * {@link Rive.resizeDrawingSurfaceToCanvas} with a {@link Layout.fit} of
+   * {@link Fit.Layout}: that sets it for you.
    */
   public get artboardWidth(): number {
     if (this.artboard) {
@@ -5532,14 +5887,11 @@ export class Rive {
   }
 
   /**
-   * The height of the artboard.
+   * The height of the artboard. 0 before load, unless you've set it.
    *
-   * This will return 0 if the artboard is not loaded yet and a custom
-   * height has not been set.
-   *
-   * Do not set this value manually when using {@link resizeDrawingSurfaceToCanvas}
-   * with a {@link Layout.fit} of {@link Fit.Layout}, as the artboard height is
-   * automatically set.
+   * Don't set it yourself when you use
+   * {@link Rive.resizeDrawingSurfaceToCanvas} with a {@link Layout.fit} of
+   * {@link Fit.Layout}: that sets it for you.
    */
   public get artboardHeight(): number {
     if (this.artboard) {
@@ -5557,9 +5909,7 @@ export class Rive {
     }
   }
 
-  /**
-   * Reset the artboard size to its original values.
-   */
+  /** Resets the artboard's width and height to their sizes in the file. */
   public resetArtboardSize() {
     this.wake();
     if (this.artboard) {
@@ -5574,10 +5924,10 @@ export class Rive {
   }
 
   /**
-   * The device pixel ratio used in rendering and canvas/artboard resizing.
-   *
-   * This value will be overidden by the device pixel ratio used in
-   * {@link resizeDrawingSurfaceToCanvas}. If you use that method, do not set this value.
+   * Canvas pixels per CSS pixel, as the runtime assumes. It scales the
+   * artboard under {@link Fit.Layout}.
+   * {@link Rive.resizeDrawingSurfaceToCanvas} sets it; setting it yourself
+   * doesn't resize the canvas.
    */
   public get devicePixelRatioUsed(): number {
     return this._devicePixelRatioUsed;
@@ -5593,8 +5943,11 @@ export class Rive {
   }
 
   /**
-   * @experimental (WebGL2 and WebGPU) Whether inkbleed antialiasing is in effect. Can only be
-   * turned on if `enableInkbleed: true` was passed at construction.
+   * Whether inkbleed antialiasing is in effect. WebGL2 and WebGPU only.
+   * Setting it to true only works if the instance was created with
+   * {@link RiveParameters.enableInkbleed}.
+   *
+   * @experimental
    */
   public get inkbleed(): boolean {
     return this._inkbleedCapable && this._inkbleed;
@@ -5644,8 +5997,8 @@ export class Rive {
   }
 
   /**
-   * Sets the main view model instance and applies it (rebinds). Equivalent to
-   * `setViewModelInstance(vmi)` followed by `bind()`.
+   * Sets the main view model instance and rebinds. The same as
+   * {@link Rive.setViewModelInstance} followed by {@link Rive.bind}.
    */
   public bindViewModelInstance(viewModelInstance: ViewModelInstance | null) {
     this.wake();
@@ -5657,9 +6010,10 @@ export class Rive {
   }
 
   /**
-   * Sets the main view model instance in the data context WITHOUT rebinding.
-   * Call {@link bind} to apply. Use this with {@link setGlobalViewModelInstance}
-   * to batch multiple changes into a single rebind.
+   * Sets the main view model instance without rebinding. Call
+   * {@link Rive.bind} to apply it. Use it with
+   * {@link Rive.setGlobalViewModelInstance} to batch several changes into
+   * one rebind.
    */
   public setViewModelInstance(viewModelInstance: ViewModelInstance | null) {
     this.wake();
@@ -5703,9 +6057,8 @@ export class Rive {
   }
 
   /**
-   * Applies any pending `set*` view model instance changes by rebinding the
-   * data binds once.
-   * Implicitly creates and binds any view models that have not been set.
+   * Rebinds once, applying the view model instances set since the last bind.
+   * Creates and binds an instance for any view model that hasn't been set.
    */
   public bind() {
     this.wake();
@@ -5721,19 +6074,24 @@ export class Rive {
     }
   }
 
+  /**
+   * The view model instance bound to the artboard, or `null` if none is. Set
+   * by {@link RiveParameters.autoBind} or {@link Rive.bindViewModelInstance}.
+   */
   public get viewModelInstance(): ViewModelInstance | null {
     return this._viewModelInstance;
   }
 
   /**
-   * Sets (or replaces) the global view model instance for the given global view
-   * model name in the data context WITHOUT rebinding. The main instance and any
-   * other globals keep their order. Call {@link bind} to apply — batch several
-   * `set*` calls then a single `bind()` to avoid rebinding per set.
-   * @param name - the name of the global view model
-   * @param viewModelInstance - the instance to set for that global
-   * @returns whether the instance was set (false if `name` does not match a
-   * global view model in the file)
+   * Sets or replaces the instance of a global view model, without rebinding.
+   * The main instance and the other globals are kept. Call {@link Rive.bind}
+   * to apply it: batch several `set*` calls and bind once, rather than
+   * rebinding for each.
+   *
+   * @param name - The name of the global view model.
+   * @param viewModelInstance - The instance to use for it.
+   * @returns Whether the instance was set: `false` if the file has no global
+   *   view model named `name`.
    */
   public setGlobalViewModelInstance(
     name: string,
@@ -5770,11 +6128,12 @@ export class Rive {
   }
 
   /**
-   * @param name - the name of the global view model
-   * @returns the global view model instance bound under the given name — the
-   * instance set via {@link setGlobalViewModelInstance} or one created by
-   * auto-bind — or null if none has been set/created for that name (globals are
-   * not auto-created; the getter never creates one).
+   * The instance bound to a global view model: one set with
+   * {@link Rive.setGlobalViewModelInstance}, or one created by auto-bind.
+   * Never creates one.
+   *
+   * @param name - The name of the global view model.
+   * @returns The instance, or `null` if none is bound under `name`.
    */
   public globalViewModelInstance(name: string): ViewModelInstance | null {
     const cached = this._globalViewModelInstances.get(name);
@@ -5802,13 +6161,20 @@ export class Rive {
   }
 
   /**
-   * @returns the names of the file's global view models, in file order. Use
-   * these with {@link setGlobalViewModelInstance} / {@link globalViewModelInstance}.
+   * The names of the file's global view models, in file order, for
+   * {@link Rive.setGlobalViewModelInstance} and
+   * {@link Rive.globalViewModelInstance}. Empty before load.
    */
   public globalViewModelNames(): string[] {
     return this.file?.globalViewModelNames() ?? [];
   }
 
+  /**
+   * A view model of the file, by position.
+   *
+   * @param index - From 0 to {@link Rive.viewModelCount} - 1.
+   * @returns The view model, or `null` if `index` is out of range.
+   */
   public viewModelByIndex(index: number): ViewModel | null {
     const viewModel = this.file.viewModelByIndex(index);
     if (viewModel !== null) {
@@ -5817,10 +6183,17 @@ export class Rive {
     return null;
   }
 
+  /**
+   * A view model of the file, by name.
+   *
+   * @param name - The name of the view model.
+   * @returns The view model, or `null` if the file has none with that name.
+   */
   public viewModelByName(name: string): ViewModel | null {
     return this.riveFile?.viewModelByName(name);
   }
 
+  /** The file's enums, for enum properties. */
   public enums(): DataEnum[] {
     if (this._dataEnums === null) {
       const dataEnums = this.file.enums();
@@ -5831,6 +6204,10 @@ export class Rive {
     return this._dataEnums;
   }
 
+  /**
+   * The view model assigned to the current artboard in the editor, or `null`
+   * if it has none.
+   */
   public defaultViewModel(): ViewModel | null {
     if (this.artboard) {
       const viewModel = this.file.defaultArtboardViewModel(this.artboard);
@@ -5842,26 +6219,41 @@ export class Rive {
   }
 
   /**
-   * @deprecated This function is deprecated. For better stability and memory management
-   * use `getBindableArtboard()` instead.
-   * @param {string} name - The name of the artboard.
-   * @returns {Artboard} The artboard to bind to.
+   * An artboard of the file, for binding to an artboard property.
+   *
+   * @param name - The name of the artboard.
+   * @returns The artboard, or `null` if the file has no artboard with that
+   *   name or isn't loaded yet.
+   * @deprecated Use {@link Rive.getBindableArtboard} instead, for better
+   *   stability and memory management.
    */
   public getArtboard(name: string): Artboard | null {
     return this.riveFile?.getArtboard(name) ?? null;
   }
 
+  /**
+   * An artboard of the file, for binding to an artboard property.
+   *
+   * @param name - The name of the artboard.
+   * @returns The artboard, or `null` if the file has no artboard with that
+   *   name or isn't loaded yet.
+   */
   public getBindableArtboard(name: string): BindableArtboard | null {
     return this.riveFile?.getBindableArtboard(name) ?? null;
   }
 
+  /**
+   * The file's default artboard, for binding to an artboard property, or
+   * `null` if the file isn't loaded yet.
+   */
   public getDefaultBindableArtboard(): BindableArtboard | null {
     return this.riveFile?.getDefaultBindableArtboard() ?? null;
   }
 
   /**
-   * Clear focus applicable to active state machines with focus nodes. Useful if users want to
-   * reset focus state and behavior within the Rive graphic at any point (i.e. blurring off the canvas)
+   * Clears focus in the playing state machines that have Focus nodes. Use it
+   * to reset focus inside the graphic, for example when focus leaves the
+   * canvas.
    */
   public clearFocus(): void {
     const playingStateMachines = this.animator.stateMachines.filter((sm) => sm.playing && sm.hasFocusNodes);
@@ -5870,37 +6262,65 @@ export class Rive {
 
 }
 
+/** The type of a view model property, from {@link ViewModel.properties}. */
 export enum DataType {
+  /** A type this runtime doesn't recognize. */
   none = 'none',
+  /** A string. */
   string = 'string',
+  /** A number. */
   number = 'number',
+  /** A boolean. */
   boolean = 'boolean',
+  /** A color. */
   color = 'color',
+  /** A list of view model instances. */
   list = 'list',
+  /** An enum. The property's `enumName` names which one. */
   enumType = 'enumType',
+  /** A trigger. */
   trigger = 'trigger',
+  /** A nested view model instance. */
   viewModel = 'viewModel',
+  /** An integer. */
   integer = 'integer',
+  /** The index of the item in its list. */
   listIndex = 'listIndex',
+  /** An image. */
   image = 'image',
+  /** An artboard. */
   artboard = 'artboard',
 }
 
+/**
+ * A view model of a file: the template that view model instances are created
+ * from. Get one with {@link Rive.viewModelByName} or
+ * {@link Rive.defaultViewModel}.
+ */
 export class ViewModel {
   private _viewModel: rc.ViewModel;
 
+  /** @internal View models come from a {@link Rive} or {@link RiveFile}. */
   constructor(viewModel: rc.ViewModel) {
     this._viewModel = viewModel;
   }
 
+  /** The number of instances of the view model saved in the file. */
   public get instanceCount(): number {
     return this._viewModel.instanceCount;
   }
 
+  /** The view model's name. */
   public get name(): string {
     return this._viewModel.name;
   }
 
+  /**
+   * A copy of an instance saved in the file, by position.
+   *
+   * @param index - From 0 to {@link ViewModel.instanceCount} - 1.
+   * @returns A new copy each call, or `null` if `index` is out of range.
+   */
   public instanceByIndex(index: number): ViewModelInstance | null {
     const instance = this._viewModel.instanceByIndex(index);
     if (instance !== null) {
@@ -5911,6 +6331,13 @@ export class ViewModel {
     return null;
   }
 
+  /**
+   * A copy of an instance saved in the file, by name.
+   *
+   * @param name - The instance's name.
+   * @returns A new copy each call, or `null` if the view model has no
+   *   instance with that name.
+   */
   public instanceByName(name: string): ViewModelInstance | null {
     const instance = this._viewModel.instanceByName(name);
     if (instance !== null) {
@@ -5921,6 +6348,11 @@ export class ViewModel {
     return null;
   }
 
+  /**
+   * A copy of the view model's default instance, as set in the editor. If it
+   * has none, a new instance with default values. Returns a new copy each
+   * call.
+   */
   public defaultInstance(): ViewModelInstance | null {
     const runtimeInstance = this._viewModel.defaultInstance();
     if (runtimeInstance !== null) {
@@ -5931,6 +6363,10 @@ export class ViewModel {
     return null;
   }
 
+  /**
+   * A new instance of the view model, with each property at its type's
+   * default value, such as `0` or `""`.
+   */
   public instance(): ViewModelInstance {
     const runtimeInstance = this._viewModel.instance();
     if (runtimeInstance !== null) {
@@ -5941,26 +6377,32 @@ export class ViewModel {
     return null;
   }
 
+  /** The name and type of each of the view model's properties. */
   public get properties(): rc.ViewModelProperty[] {
     return this._viewModel.getProperties();
   }
 
+  /** The names of the instances of the view model saved in the file. */
   public get instanceNames(): string[] {
     return this._viewModel.getInstanceNames();
   }
 }
 
+/** An enum of a file, the set of values an enum property can take. */
 export class DataEnum {
   private _dataEnum: rc.DataEnum;
 
+  /** @internal Enums come from {@link Rive.enums}. */
   constructor(dataEnum: rc.DataEnum) {
     this._dataEnum = dataEnum;
   }
 
+  /** The enum's name. */
   public get name(): string {
     return this._dataEnum.name;
   }
 
+  /** The enum's values, in order. */
   public get values(): string[] {
     return this._dataEnum.values;
   }
@@ -5979,6 +6421,18 @@ enum PropertyType {
   Artboard = "artboard",
 }
 
+/**
+ * An instance of a view model: the values that are bound to the artboard.
+ * Get and set its properties by name or path, and listen for changes.
+ *
+ * @example
+ * ```ts
+ * const vmi = rive.viewModelInstance;
+ * vmi.number("settings/volume").value = 0.5;
+ * vmi.string("title").on((value) => console.log(value));
+ * vmi.trigger("reset").trigger();
+ * ```
+ */
 export class ViewModelInstance {
   private _runtimeInstance: rc.ViewModelInstance | null;
 
@@ -5996,8 +6450,10 @@ export class ViewModelInstance {
   // with how many of that instance's slots hold this.
   private _wakeCallbacks: Map<() => void, number> | null = null;
 
+  /** @internal Whether cleanup also releases the native instance. */
   public selfUnref: boolean = false;
 
+  /** @internal Instances come from a {@link ViewModel} or a {@link Rive}. */
   constructor(
     runtimeInstance: rc.ViewModelInstance,
     parent: ViewModelInstance | null,
@@ -6008,14 +6464,17 @@ export class ViewModelInstance {
     }
   }
 
+  /** @internal The native instance. */
   public get runtimeInstance(): rc.ViewModelInstance | null {
     return this._runtimeInstance;
   }
 
+  /** @internal The native instance. */
   public get nativeInstance(): rc.ViewModelInstance | null {
     return this._runtimeInstance;
   }
 
+  /** @internal Reports changed properties to their `on()` callbacks. */
   public handleCallbacks() {
     if (this._propertiesWithCallbacks.length !== 0) {
       this._propertiesWithCallbacks.forEach((property) => {
@@ -6028,9 +6487,7 @@ export class ViewModelInstance {
     this._children.forEach((child) => child.handleCallbacks());
   }
 
-  /*
-   * method for internal use, it shouldn't be called externally
-   */
+  /** @internal Registers a Rive instance to wake when this changes. */
   public internalAddWakeCallback(callback: () => void) {
     if (!this._wakeCallbacks) {
       this._wakeCallbacks = new Map();
@@ -6041,9 +6498,7 @@ export class ViewModelInstance {
     );
   }
 
-  /*
-   * method for internal use, it shouldn't be called externally
-   */
+  /** @internal Undoes {@link ViewModelInstance.internalAddWakeCallback}. */
   public internalRemoveWakeCallback(callback: () => void) {
     const count = this._wakeCallbacks?.get(callback);
     if (count === undefined) {
@@ -6056,9 +6511,9 @@ export class ViewModelInstance {
     }
   }
 
-  /*
-   * method for internal use, it shouldn't be called externally.
-   * Wakes every Rive instance this is bound to, directly or through any parent.
+  /**
+   * @internal Wakes every Rive instance this is bound to, directly or through
+   * any parent.
    */
   public internalWake() {
     // Only an instance with settling on has anything to wake, including one
@@ -6078,6 +6533,7 @@ export class ViewModelInstance {
     this._parents.forEach((parent) => parent.wakeOwners(visited));
   }
 
+  /** @internal Records an instance this one is nested in. */
   public addParent(parent: ViewModelInstance) {
     if (!this._parents.includes(parent)) {
       this._parents.push(parent);
@@ -6090,6 +6546,7 @@ export class ViewModelInstance {
     }
   }
 
+  /** @internal Undoes {@link ViewModelInstance.addParent}. */
   public removeParent(parent: ViewModelInstance) {
     const index = this._parents.indexOf(parent);
     if (index !== -1) {
@@ -6099,9 +6556,7 @@ export class ViewModelInstance {
     }
   }
 
-  /*
-   * method for internal use, it shouldn't be called externally
-   */
+  /** @internal Tracks a property that has `on()` callbacks. */
   public addToPropertyCallbacks(property: ViewModelInstanceValue) {
     if (!this._propertiesWithCallbacks.includes(property)) {
       this._propertiesWithCallbacks.push(property);
@@ -6113,9 +6568,7 @@ export class ViewModelInstance {
     }
   }
 
-  /*
-   * method for internal use, it shouldn't be called externally
-   */
+  /** @internal Undoes {@link ViewModelInstance.addToPropertyCallbacks}. */
   public removeFromPropertyCallbacks(property: ViewModelInstanceValue) {
     if (this._propertiesWithCallbacks.includes(property)) {
       this._propertiesWithCallbacks = this._propertiesWithCallbacks.filter(
@@ -6132,9 +6585,7 @@ export class ViewModelInstance {
     }
   }
 
-  /*
-   * method for internal use, it shouldn't be called externally
-   */
+  /** @internal Tracks a nested instance that has `on()` callbacks. */
   public addToViewModelCallbacks(instance: ViewModelInstance) {
     if (!this._children.includes(instance)) {
       this._children.push(instance);
@@ -6144,9 +6595,7 @@ export class ViewModelInstance {
     }
   }
 
-  /*
-   * method for internal use, it shouldn't be called externally
-   */
+  /** @internal Undoes {@link ViewModelInstance.addToViewModelCallbacks}. */
   public removeFromViewModelCallbacks(instance: ViewModelInstance) {
     if (this._children.includes(instance)) {
       this._children = this._children.filter((child) => child !== instance);
@@ -6329,9 +6778,11 @@ export class ViewModelInstance {
   }
 
   /**
-   * method to access a property instance of type number belonging
-   * to the view model instance or to a nested view model instance
-   * @param path - path to the number property
+   * The number property at `path`.
+   *
+   * @param path - The property's name, or a `/`-separated path through nested
+   *   view model instances: `"settings/volume"`.
+   * @returns The property, or `null` if there's no number property at `path`.
    */
   public number(path: string): ViewModelInstanceNumber | null {
     const viewmodelInstanceValue = this.propertyFromPath(
@@ -6342,9 +6793,11 @@ export class ViewModelInstance {
   }
 
   /**
-   * method to access a property instance of type string belonging
-   * to the view model instance or to a nested view model instance
-   * @param path - path to the string property
+   * The string property at `path`.
+   *
+   * @param path - The property's name, or a `/`-separated path through nested
+   *   view model instances: `"settings/title"`.
+   * @returns The property, or `null` if there's no string property at `path`.
    */
   public string(path: string): ViewModelInstanceString | null {
     const viewmodelInstanceValue = this.propertyFromPath(
@@ -6355,9 +6808,11 @@ export class ViewModelInstance {
   }
 
   /**
-   * method to access a property instance of type boolean belonging
-   * to the view model instance or to a nested view model instance
-   * @param path - path to the boolean property
+   * The boolean property at `path`.
+   *
+   * @param path - The property's name, or a `/`-separated path through nested
+   *   view model instances: `"settings/muted"`.
+   * @returns The property, or `null` if there's no boolean property at `path`.
    */
   public boolean(path: string): ViewModelInstanceBoolean | null {
     const viewmodelInstanceValue = this.propertyFromPath(
@@ -6368,9 +6823,11 @@ export class ViewModelInstance {
   }
 
   /**
-   * method to access a property instance of type color belonging
-   * to the view model instance or to a nested view model instance
-   * @param path - path to the ttrigger property
+   * The color property at `path`.
+   *
+   * @param path - The property's name, or a `/`-separated path through nested
+   *   view model instances: `"theme/background"`.
+   * @returns The property, or `null` if there's no color property at `path`.
    */
   public color(path: string): ViewModelInstanceColor | null {
     const viewmodelInstanceValue = this.propertyFromPath(
@@ -6381,9 +6838,11 @@ export class ViewModelInstance {
   }
 
   /**
-   * method to access a property instance of type trigger belonging
-   * to the view model instance or to a nested view model instance
-   * @param path - path to the trigger property
+   * The trigger property at `path`.
+   *
+   * @param path - The property's name, or a `/`-separated path through nested
+   *   view model instances: `"player/jump"`.
+   * @returns The property, or `null` if there's no trigger property at `path`.
    */
   public trigger(path: string): ViewModelInstanceTrigger | null {
     const viewmodelInstanceValue = this.propertyFromPath(
@@ -6394,9 +6853,11 @@ export class ViewModelInstance {
   }
 
   /**
-   * method to access a property instance of type enum belonging
-   * to the view model instance or to a nested view model instance
-   * @param path - path to the enum property
+   * The enum property at `path`.
+   *
+   * @param path - The property's name, or a `/`-separated path through nested
+   *   view model instances: `"settings/difficulty"`.
+   * @returns The property, or `null` if there's no enum property at `path`.
    */
   public enum(path: string): ViewModelInstanceEnum | null {
     const viewmodelInstanceValue = this.propertyFromPath(
@@ -6407,9 +6868,11 @@ export class ViewModelInstance {
   }
 
   /**
-   * method to access a property instance of type list belonging
-   * to the view model instance or to a nested view model instance
-   * @param path - path to the list property
+   * The list property at `path`.
+   *
+   * @param path - The property's name, or a `/`-separated path through nested
+   *   view model instances: `"inventory/items"`.
+   * @returns The property, or `null` if there's no list property at `path`.
    */
   public list(path: string): ViewModelInstanceList | null {
     const viewmodelInstanceValue = this.propertyFromPath(
@@ -6420,9 +6883,11 @@ export class ViewModelInstance {
   }
 
   /**
-   * method to access a view model property instance belonging
-   * to the view model instance or to a nested view model instance
-   * @param path - path to the image property
+   * The image property at `path`.
+   *
+   * @param path - The property's name, or a `/`-separated path through nested
+   *   view model instances: `"profile/avatar"`.
+   * @returns The property, or `null` if there's no image property at `path`.
    */
   public image(path: string): ViewModelInstanceAssetImage | null {
     const viewmodelInstanceValue = this.propertyFromPath(
@@ -6433,9 +6898,11 @@ export class ViewModelInstance {
   }
 
   /**
-   * method to access a view model property instance belonging
-   * to the view model instance or to a nested view model instance
-   * @param path - path to the font property
+   * The font property at `path`.
+   *
+   * @param path - The property's name, or a `/`-separated path through nested
+   *   view model instances: `"theme/headingFont"`.
+   * @returns The property, or `null` if there's no font property at `path`.
    */
   public font(path: string): ViewModelInstanceAssetFont | null {
     const viewmodelInstanceValue = this.propertyFromPath(
@@ -6446,9 +6913,12 @@ export class ViewModelInstance {
   }
 
   /**
-   * method to access an artboard property instance belonging
-   * to the view model instance or to a nested view model instance
-   * @param path - path to the image property
+   * The artboard property at `path`.
+   *
+   * @param path - The property's name, or a `/`-separated path through nested
+   *   view model instances: `"screens/current"`.
+   * @returns The property, or `null` if there's no artboard property at
+   *   `path`.
    */
   public artboard(path: string): ViewModelInstanceArtboard | null {
     const viewmodelInstanceValue = this.propertyFromPath(
@@ -6459,9 +6929,12 @@ export class ViewModelInstance {
   }
 
   /**
-   * method to access a view model property instance belonging
-   * to the view model instance or to a nested view model instance
-   * @param path - path to the view model property
+   * The nested view model instance at `path`.
+   *
+   * @param path - The property's name, or a `/`-separated path through nested
+   *   view model instances: `"player/stats"`.
+   * @returns The instance, or `null` if there's no view model property at
+   *   `path`.
    */
   public viewModel(path: string): ViewModelInstance | null {
     const pathSegments = path.split("/");
@@ -6480,6 +6953,7 @@ export class ViewModelInstance {
     return null;
   }
 
+  /** @internal Replaces a direct child view model instance. */
   public internalReplaceViewModel(
     name: string,
     value: ViewModelInstance,
@@ -6509,9 +6983,17 @@ export class ViewModelInstance {
   }
 
   /**
-   * method to replace a view model property with another view model value
-   * @param path - path to the view model property
-   * @param value - view model that will replace the original
+   * Replaces the nested view model instance at `path` with another instance.
+   *
+   * @param path - The property's name, or a `/`-separated path through nested
+   *   view model instances: `"player/stats"`.
+   * @param value - The instance to put in its place. It can be an instance of
+   *   any view model. Relative bindings find their properties in it by name;
+   *   other bindings by position in the view model, so with a different view
+   *   model they can bind to a different property. Bindings that don't
+   *   resolve are left unbound.
+   * @returns Whether the instance was replaced: `false` if there's no view
+   *   model property at `path`.
    */
   public replaceViewModel(path: string, value: ViewModelInstance): boolean {
     this.internalWake();
@@ -6531,41 +7013,50 @@ export class ViewModelInstance {
     );
   }
 
-  /*
-   * method to add one to the reference counter of the instance.
-   * Use if the file owning the reference is destroyed but the instance needs to stay around
+  /**
+   * Adds a reference to the instance. Use it to keep the instance alive after
+   * the file that owns it is cleaned up, and call
+   * {@link ViewModelInstance.decrementReferenceCount} when you're done.
    */
   public incrementReferenceCount() {
     this._referenceCount++;
     this._runtimeInstance?.incrementReferenceCount();
   }
 
-  /*
-   * method to subtract one to the reference counter of the instance.
-   * Use if incrementReferenceCount has been called
+  /**
+   * Removes a reference added with
+   * {@link ViewModelInstance.incrementReferenceCount}.
    */
   public decrementReferenceCount() {
     this._referenceCount--;
     this._runtimeInstance?.decrementReferenceCount();
   }
 
+  /**
+   * The name and type of each of the instance's properties. Empty after
+   * {@link ViewModelInstance.cleanup}.
+   */
   public get properties(): rc.ViewModelProperty[] {
     return (
       this._runtimeInstance?.getProperties().map((prop) => ({ ...prop })) || []
     );
   }
 
-  /**
-   * Get the name of the ViewModel definition this instance was created from.
-   */
+  /** The name of the view model this instance was created from. */
   public get viewModelName(): string {
     return this._runtimeInstance?.getViewModelName() ?? "";
   }
 
+  /** @internal Counts a reference held by the runtime's own JS objects. */
   public internalIncrementReferenceCount() {
     this._referenceCount++;
   }
 
+  /**
+   * Drops a reference to the instance. Once none are left, removes every
+   * `on()` callback and releases the instance and its nested instances. Their
+   * properties can't be used after that.
+   */
   public cleanup() {
     this._referenceCount--;
     if (this._referenceCount <= 0) {
@@ -6593,15 +7084,27 @@ export class ViewModelInstance {
   }
 }
 
+/**
+ * A property of a view model instance. Each property type has its own
+ * subclass, from accessors such as {@link ViewModelInstance.number}.
+ */
 export class ViewModelInstanceValue {
   protected _parentViewModel: ViewModelInstance;
   protected callbacks: EventCallback[] = [];
   protected _viewModelInstanceValue: rc.ViewModelInstanceValue;
+  /** @internal Properties come from {@link ViewModelInstance} accessors. */
   constructor(instance: rc.ViewModelInstanceValue, parent: ViewModelInstance) {
     this._viewModelInstanceValue = instance;
     this._parentViewModel = parent;
   }
 
+  /**
+   * Calls `callback` when the property changes, after the artboard advances:
+   * once per frame, and also right after pointer input. Value properties pass
+   * the new value. Triggers, lists, images, fonts and artboards pass nothing.
+   *
+   * @param callback - Called with the new value, if the property has one.
+   */
   public on(callback: EventCallback) {
     // Since we don't clean the changed flag for properties that don't have listeners,
     // we clean it the first time we add a listener to it
@@ -6613,6 +7116,11 @@ export class ViewModelInstanceValue {
       this._parentViewModel.addToPropertyCallbacks(this);
     }
   }
+  /**
+   * Removes a callback added with {@link ViewModelInstanceValue.on}.
+   *
+   * @param callback - The callback to remove. Leave out to remove them all.
+   */
   public off(callback?: EventCallback) {
     if (!callback) {
       this.callbacks.length = 0;
@@ -6623,6 +7131,7 @@ export class ViewModelInstanceValue {
       this._parentViewModel.removeFromPropertyCallbacks(this);
     }
   }
+  /** @internal Calls `callback` with the new value. */
   public internalHandleCallback(callback: Function) {}
 
   /** Wakes every Rive instance the owning view model instance is bound to. */
@@ -6630,6 +7139,7 @@ export class ViewModelInstanceValue {
     this._parentViewModel.internalWake();
   }
 
+  /** @internal Calls the `on()` callbacks if the value changed. */
   public handleCallbacks() {
     if (this._viewModelInstanceValue.hasChanged) {
       this.callbacks.forEach((callback) => {
@@ -6638,24 +7148,30 @@ export class ViewModelInstanceValue {
     }
   }
 
+  /** @internal Clears the native changed flag. */
   public clearChanges() {
     this._viewModelInstanceValue.clearChanges();
   }
 
+  /** @internal Drops every `on()` callback. */
   public clearCallbacks() {
     this.callbacks.length = 0;
   }
 
+  /** The property's name. */
   public get name() {
     return this._viewModelInstanceValue.name;
   }
 }
 
+/** A string property of a view model instance. */
 export class ViewModelInstanceString extends ViewModelInstanceValue {
+  /** @internal Properties come from {@link ViewModelInstance} accessors. */
   constructor(instance: rc.ViewModelInstanceString, parent: ViewModelInstance) {
     super(instance, parent);
   }
 
+  /** The property's value. */
   public get value(): string {
     return (this._viewModelInstanceValue as rc.ViewModelInstanceString).value;
   }
@@ -6664,16 +7180,20 @@ export class ViewModelInstanceString extends ViewModelInstanceValue {
     this.wakeOwners();
     (this._viewModelInstanceValue as rc.ViewModelInstanceString).value = val;
   }
+  /** @internal Calls `callback` with the new value. */
   public internalHandleCallback(callback: Function) {
     callback(this.value);
   }
 }
 
+/** A number property of a view model instance. */
 export class ViewModelInstanceNumber extends ViewModelInstanceValue {
+  /** @internal Properties come from {@link ViewModelInstance} accessors. */
   constructor(instance: rc.ViewModelInstanceNumber, parent: ViewModelInstance) {
     super(instance, parent);
   }
 
+  /** The property's value. */
   public get value(): number {
     return (this._viewModelInstanceValue as rc.ViewModelInstanceNumber).value;
   }
@@ -6682,12 +7202,15 @@ export class ViewModelInstanceNumber extends ViewModelInstanceValue {
     this.wakeOwners();
     (this._viewModelInstanceValue as rc.ViewModelInstanceNumber).value = val;
   }
+  /** @internal Calls `callback` with the new value. */
   public internalHandleCallback(callback: Function) {
     callback(this.value);
   }
 }
 
+/** A boolean property of a view model instance. */
 export class ViewModelInstanceBoolean extends ViewModelInstanceValue {
+  /** @internal Properties come from {@link ViewModelInstance} accessors. */
   constructor(
     instance: rc.ViewModelInstanceBoolean,
     parent: ViewModelInstance,
@@ -6695,6 +7218,7 @@ export class ViewModelInstanceBoolean extends ViewModelInstanceValue {
     super(instance, parent);
   }
 
+  /** The property's value. */
   public get value(): boolean {
     return (this._viewModelInstanceValue as rc.ViewModelInstanceBoolean).value;
   }
@@ -6703,12 +7227,15 @@ export class ViewModelInstanceBoolean extends ViewModelInstanceValue {
     this.wakeOwners();
     (this._viewModelInstanceValue as rc.ViewModelInstanceBoolean).value = val;
   }
+  /** @internal Calls `callback` with the new value. */
   public internalHandleCallback(callback: Function) {
     callback(this.value);
   }
 }
 
+/** A trigger property of a view model instance. */
 export class ViewModelInstanceTrigger extends ViewModelInstanceValue {
+  /** @internal Properties come from {@link ViewModelInstance} accessors. */
   constructor(
     instance: rc.ViewModelInstanceTrigger,
     parent: ViewModelInstance,
@@ -6716,6 +7243,7 @@ export class ViewModelInstanceTrigger extends ViewModelInstanceValue {
     super(instance, parent);
   }
 
+  /** Fires the trigger. */
   public trigger(): void {
     this.wakeOwners();
     return (
@@ -6723,16 +7251,23 @@ export class ViewModelInstanceTrigger extends ViewModelInstanceValue {
     ).trigger();
   }
 
+  /** @internal Calls `callback` with the new value. */
   public internalHandleCallback(callback: Function) {
     callback();
   }
 }
 
+/** An enum property of a view model instance. */
 export class ViewModelInstanceEnum extends ViewModelInstanceValue {
+  /** @internal Properties come from {@link ViewModelInstance} accessors. */
   constructor(instance: rc.ViewModelInstanceEnum, parent: ViewModelInstance) {
     super(instance, parent);
   }
 
+  /**
+   * The name of the property's value. Setting a name that isn't one of
+   * {@link ViewModelInstanceEnum.values} does nothing.
+   */
   public get value(): string {
     return (this._viewModelInstanceValue as rc.ViewModelInstanceEnum).value;
   }
@@ -6742,6 +7277,11 @@ export class ViewModelInstanceEnum extends ViewModelInstanceValue {
     (this._viewModelInstanceValue as rc.ViewModelInstanceEnum).value = val;
   }
 
+  /**
+   * The position of the property's value in
+   * {@link ViewModelInstanceEnum.values}. Setting an index out of range does
+   * nothing.
+   */
   public set valueIndex(val: number) {
     this.wakeOwners();
     (this._viewModelInstanceValue as rc.ViewModelInstanceEnum).valueIndex = val;
@@ -6752,24 +7292,34 @@ export class ViewModelInstanceEnum extends ViewModelInstanceValue {
       .valueIndex;
   }
 
+  /** The values the property can take, in order. */
   public get values(): string[] {
     return (this._viewModelInstanceValue as rc.ViewModelInstanceEnum).values;
   }
 
+  /** @internal Calls `callback` with the new value. */
   public internalHandleCallback(callback: Function) {
     callback(this.value);
   }
 }
 
+/** A list property of a view model instance: a list of view model instances. */
 export class ViewModelInstanceList extends ViewModelInstanceValue {
+  /** @internal Properties come from {@link ViewModelInstance} accessors. */
   constructor(instance: rc.ViewModelInstanceList, parent: ViewModelInstance) {
     super(instance, parent);
   }
 
+  /** The number of instances in the list. */
   public get length(): number {
     return (this._viewModelInstanceValue as rc.ViewModelInstanceList).size;
   }
 
+  /**
+   * Adds an instance to the end of the list.
+   *
+   * @param instance - The instance to add.
+   */
   public addInstance(instance: ViewModelInstance) {
     this.wakeOwners();
     if (instance.runtimeInstance != null) {
@@ -6780,6 +7330,14 @@ export class ViewModelInstanceList extends ViewModelInstanceValue {
     }
   }
 
+  /**
+   * Inserts an instance into the list.
+   *
+   * @param instance - The instance to add.
+   * @param index - Where to insert it, from 0 to
+   *   {@link ViewModelInstanceList.length}.
+   * @returns Whether it was added: `false` if `index` is out of range.
+   */
   public addInstanceAt(instance: ViewModelInstance, index: number): boolean {
     this.wakeOwners();
     if (instance.runtimeInstance != null) {
@@ -6795,6 +7353,11 @@ export class ViewModelInstanceList extends ViewModelInstanceValue {
     return false;
   }
 
+  /**
+   * Removes an instance from the list.
+   *
+   * @param instance - The instance to remove.
+   */
   public removeInstance(instance: ViewModelInstance) {
     this.wakeOwners();
     if (instance.runtimeInstance != null) {
@@ -6805,6 +7368,12 @@ export class ViewModelInstanceList extends ViewModelInstanceValue {
     }
   }
 
+  /**
+   * Removes the instance at a position in the list. Does nothing if `index`
+   * is out of range.
+   *
+   * @param index - From 0 to {@link ViewModelInstanceList.length} - 1.
+   */
   public removeInstanceAt(index: number) {
     this.wakeOwners();
     (this._viewModelInstanceValue as rc.ViewModelInstanceList).removeInstanceAt(
@@ -6812,6 +7381,12 @@ export class ViewModelInstanceList extends ViewModelInstanceValue {
     );
   }
 
+  /**
+   * The instance at a position in the list.
+   *
+   * @param index - From 0 to {@link ViewModelInstanceList.length} - 1.
+   * @returns The instance, or `null` if `index` is out of range.
+   */
   public instanceAt(index: number): ViewModelInstance | null {
     const runtimeInstance = (
       this._viewModelInstanceValue as rc.ViewModelInstanceList
@@ -6827,21 +7402,35 @@ export class ViewModelInstanceList extends ViewModelInstanceValue {
     return null;
   }
 
+  /**
+   * Swaps two instances in the list. Does nothing if either index is out of
+   * range.
+   *
+   * @param a - The position of the first instance.
+   * @param b - The position of the second instance.
+   */
   public swap(a: number, b: number) {
     this.wakeOwners();
     (this._viewModelInstanceValue as rc.ViewModelInstanceList).swap(a, b);
   }
 
+  /** @internal Calls `callback` with the new value. */
   public internalHandleCallback(callback: Function) {
     callback();
   }
 }
 
+/**
+ * A color property of a view model instance. Channels are integers from 0 to
+ * 255.
+ */
 export class ViewModelInstanceColor extends ViewModelInstanceValue {
+  /** @internal Properties come from {@link ViewModelInstance} accessors. */
   constructor(instance: rc.ViewModelInstanceColor, parent: ViewModelInstance) {
     super(instance, parent);
   }
 
+  /** The property's value as a 32-bit ARGB integer (`0xAARRGGBB`). */
   public get value(): number {
     return (this._viewModelInstanceValue as rc.ViewModelInstanceColor).value;
   }
@@ -6851,11 +7440,26 @@ export class ViewModelInstanceColor extends ViewModelInstanceValue {
     (this._viewModelInstanceValue as rc.ViewModelInstanceColor).value = val;
   }
 
+  /**
+   * Sets the color, keeping its alpha.
+   *
+   * @param r - Red.
+   * @param g - Green.
+   * @param b - Blue.
+   */
   public rgb(r: number, g: number, b: number) {
     this.wakeOwners();
     (this._viewModelInstanceValue as rc.ViewModelInstanceColor).rgb(r, g, b);
   }
 
+  /**
+   * Sets the color and its alpha.
+   *
+   * @param r - Red.
+   * @param g - Green.
+   * @param b - Blue.
+   * @param a - Alpha.
+   */
   public rgba(r: number, g: number, b: number, a: number) {
     this.wakeOwners();
     (this._viewModelInstanceValue as rc.ViewModelInstanceColor).argb(
@@ -6866,6 +7470,14 @@ export class ViewModelInstanceColor extends ViewModelInstanceValue {
     );
   }
 
+  /**
+   * Sets the color and its alpha, alpha first.
+   *
+   * @param a - Alpha.
+   * @param r - Red.
+   * @param g - Green.
+   * @param b - Blue.
+   */
   public argb(a: number, r: number, g: number, b: number) {
     this.wakeOwners();
     (this._viewModelInstanceValue as rc.ViewModelInstanceColor).argb(
@@ -6876,25 +7488,36 @@ export class ViewModelInstanceColor extends ViewModelInstanceValue {
     );
   }
 
-  // Value 0 to 255
+  /**
+   * Sets the alpha, keeping the color.
+   *
+   * @param a - Alpha, from 0 to 255.
+   */
   public alpha(a: number) {
     this.wakeOwners();
     (this._viewModelInstanceValue as rc.ViewModelInstanceColor).alpha(a);
   }
 
-  // Value 0 to 1
+  /**
+   * Sets the alpha as an opacity, keeping the color.
+   *
+   * @param o - Opacity, from 0 to 1. Values outside the range are clamped.
+   */
   public opacity(o: number) {
     this.wakeOwners();
     (this._viewModelInstanceValue as rc.ViewModelInstanceColor).alpha(
       Math.round(Math.max(0, Math.min(1, o)) * 255),
     );
   }
+  /** @internal Calls `callback` with the new value. */
   public internalHandleCallback(callback: Function) {
     callback(this.value);
   }
 }
 
+/** An image property of a view model instance. */
 export class ViewModelInstanceAssetImage extends ViewModelInstanceValue {
+  /** @internal Properties come from {@link ViewModelInstance} accessors. */
   constructor(
     instance: rc.ViewModelInstanceAssetImage,
     root: ViewModelInstance,
@@ -6902,6 +7525,10 @@ export class ViewModelInstanceAssetImage extends ViewModelInstanceValue {
     super(instance, root);
   }
 
+  /**
+   * The property's image. Set-only. Decode one with {@link decodeImage}, or
+   * set `null` to clear it.
+   */
   public set value(image: rc.Image | null) {
     this.wakeOwners();
     (this._viewModelInstanceValue as rc.ViewModelInstanceAssetImage).value(
@@ -6909,12 +7536,15 @@ export class ViewModelInstanceAssetImage extends ViewModelInstanceValue {
     );
   }
 
+  /** @internal Calls `callback` with the new value. */
   public internalHandleCallback(callback: Function) {
     callback();
   }
 }
 
+/** A font property of a view model instance. */
 export class ViewModelInstanceAssetFont extends ViewModelInstanceValue {
+  /** @internal Properties come from {@link ViewModelInstance} accessors. */
   constructor(
     instance: rc.ViewModelInstanceAssetFont,
     root: ViewModelInstance,
@@ -6922,6 +7552,10 @@ export class ViewModelInstanceAssetFont extends ViewModelInstanceValue {
     super(instance, root);
   }
 
+  /**
+   * The property's font. Set-only. Decode one with {@link decodeFont}, or set
+   * `null` to clear it.
+   */
   public set value(font: rc.Font | null) {
     this.wakeOwners();
     (this._viewModelInstanceValue as rc.ViewModelInstanceAssetFont).value(
@@ -6929,16 +7563,23 @@ export class ViewModelInstanceAssetFont extends ViewModelInstanceValue {
     );
   }
 
+  /** @internal Calls `callback` with the new value. */
   public internalHandleCallback(callback: Function) {
     callback();
   }
 }
 
+/** An artboard property of a view model instance. */
 export class ViewModelInstanceArtboard extends ViewModelInstanceValue {
+  /** @internal Properties come from {@link ViewModelInstance} accessors. */
   constructor(instance: rc.ViewModelInstanceArtboard, root: ViewModelInstance) {
     super(instance, root);
   }
 
+  /**
+   * The property's artboard. Set-only. Get one with
+   * {@link Rive.getBindableArtboard}.
+   */
   public set value(artboard: BaseArtboard | null) {
     this.wakeOwners();
     let bindableArtboard: BindableArtboard;
@@ -6961,6 +7602,7 @@ export class ViewModelInstanceArtboard extends ViewModelInstanceValue {
     }
   }
 
+  /** @internal Calls `callback` with the new value. */
   public internalHandleCallback(callback: Function) {
     callback();
   }
@@ -7031,7 +7673,7 @@ const mapToStringArray = (obj?: string[] | string | undefined): string[] => {
 
 // #region testing utilities
 
-// Exports to only be used for tests
+/** @internal Internals exported for the runtime's own tests. */
 export const Testing = {
   EventManager: EventManager,
   TaskQueueManager: TaskQueueManager,
@@ -7066,8 +7708,8 @@ export const decodeAudio = async (
  *
  * Resolves with the image straight away, so it can be handed to an asset at
  * once; it draws once the browser has decoded it. Await `image.decoded` to
- * know when that happens: it resolves once the image is decoded, and rejects with
- * an `Error` when the bytes are not an image the browser can decode.
+ * know when that happens: it resolves once the image is decoded, and rejects
+ * with an `Error` when the bytes are not an image the browser can decode.
  *
  * Be sure to call `.unref()` on the image once it is no longer needed. This
  * allows the engine to clean it up when it is not used by any more animations.
