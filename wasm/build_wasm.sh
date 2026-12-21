@@ -54,7 +54,7 @@ fi
 OPTIONS=1
 # LTO grows the binary in every configuration here.
 PREMAKE_FLAGS="--arch=wasm --out=$OUT_DIR --no-lto "
-PREMAKE_HEAVY_FLAGS="--with_rive_text --with_rive_audio=system --with_rive_layout --with_rive_scripting "
+PREMAKE_HEAVY_FLAGS="--with_rive_text --with_rive_audio=system --with_rive_opus --with_rive_layout --with_rive_scripting "
 RENDERER_FLAGS="--renderer=c2d --no-rive-decoders "
 WD=$(pwd)
 NCPU=$(getconf _NPROCESSORS_ONLN 2>/dev/null || sysctl -n hw.ncpu)

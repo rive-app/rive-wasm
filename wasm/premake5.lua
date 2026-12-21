@@ -234,6 +234,11 @@ do
         })
     end
 
+    filter({ 'options:with_rive_opus' })
+    do
+        links({ 'rive_opus' })
+    end
+
     filter({ 'options:with_rive_layout' })
     do
         defines({ 'YOGA_EXPORT=' })
