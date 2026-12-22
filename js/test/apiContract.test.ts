@@ -29,13 +29,7 @@ const missingMembers: Record<string, string[]> = {
   canvas: declaredOnly,
   canvas_fallback: declaredOnly,
   lite: declaredOnly,
-  webgl2: [
-    ...declaredOnly,
-    ...canvas2dOnly,
-    // Bug: rive.ts disableFPSCounter() calls it, but webgl2_renderer.js only
-    // defines enableFPSCounter.
-    "disableFPSCounter",
-  ],
+  webgl2: [...declaredOnly, ...canvas2dOnly],
 };
 // Declared classes the module doesn't register under their own name: types
 // for JS-side wrappers, enums and objects reached only through other calls.
@@ -240,6 +234,10 @@ test("the declarations were parsed", () => {
 test("the module has every required RiveCanvas member", () => {
   const missing = requiredMembers.filter((name) => runtime[name] === undefined);
   expect(missing.sort()).toEqual([...missingMembers[riveBuild]].sort());
+});
+
+test("the runtime can disable the FPS counter", () => {
+  expect(() => runtime.disableFPSCounter()).not.toThrow();
 });
 
 test("the module registers every declared class", () => {
