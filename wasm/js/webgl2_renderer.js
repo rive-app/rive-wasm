@@ -486,6 +486,8 @@ Module["onRuntimeInitialized"] = function () {
   Module["enableFPSCounter"] = _animationCallbackHandler.enableFPSCounter.bind(
     _animationCallbackHandler
   );
+  Module["disableFPSCounter"] =
+    _animationCallbackHandler.disableFPSCounter.bind(_animationCallbackHandler);
   const endFrame = frameEnd(flushOffscreenRenderers);
   _animationCallbackHandler.onAfterCallbacks = endFrame;
 
