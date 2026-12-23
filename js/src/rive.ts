@@ -2429,23 +2429,22 @@ export class RiveFile implements rc.FinalizableTarget {
         this.session?.enableXR?.();
       }
     }
-    let loader;
+    let loaderWrapper: CustomFileAssetLoaderWrapper;
     if (this.assetLoader) {
       // The session reaches out of band assets through here: a resource made
       // by any other factory is dropped when this file draws.
-      const loaderWrapper = new CustomFileAssetLoaderWrapper(
+      loaderWrapper = new CustomFileAssetLoaderWrapper(
         this.runtime,
         this.assetLoader,
         this.session,
       );
-      loader = loaderWrapper.assetLoader;
     }
     // Load the Rive file
     if (this.enablePerfMarks) performance.mark('rive:file-load:start');
     try {
       this.file = await this.runtime.load(
         new Uint8Array(this.buffer),
-        loader,
+        loaderWrapper?.assetLoader,
         this.enableRiveAssetCDN,
         this.session,
         this.deferDecoding,
@@ -2456,6 +2455,9 @@ export class RiveFile implements rc.FinalizableTarget {
       // the import succeeds, so a failed load has to release it here.
       this.releaseSession();
       throw error;
+    } finally {
+      // Assets are only offered to the loader while the file is imported.
+      loaderWrapper?.release();
     }
     if (this.enablePerfMarks) {
       performance.mark('rive:file-load:end');
