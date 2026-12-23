@@ -603,6 +603,8 @@ export class AccessibilityOverlay {
     activeIds: Set<number>,
     applyAllAttributes: boolean
   ): void {
+    const staying = new Set(childIds);
+    let placed: HTMLElement | null = null;
     for (let i = 0; i < childIds.length; i++) {
       const nodeId = childIds[i];
       const nodeData = tree.nodeById(nodeId);
@@ -628,15 +630,18 @@ export class AccessibilityOverlay {
 
       // Only touch the DOM tree if the element isn't already in the correct
       // position. Moving a focused element can blur it and knock AT off the
-      // current node.
-      const currentChild = parentEl.children[i] as HTMLElement | undefined;
-      if (currentChild !== el) {
-        if (currentChild) {
-          parentEl.insertBefore(el, currentChild);
-        } else {
-          parentEl.appendChild(el);
-        }
+      // current node. An element on its way out isn't a position: it is removed
+      // after the rebuild, while focus can still pass from it to another node.
+      let next: Element | null = placed
+        ? placed.nextElementSibling
+        : parentEl.firstElementChild;
+      while (next) {
+        const id = this.nodeIdFromElement(next);
+        if (id === null || staying.has(id)) break;
+        next = next.nextElementSibling;
       }
+      if (next !== el) parentEl.insertBefore(el, next);
+      placed = el;
 
       // Reflect the runtime Focused state into DOM focus. Runs after insertion
       // so the element is attached, and skips elements that already hold focus.

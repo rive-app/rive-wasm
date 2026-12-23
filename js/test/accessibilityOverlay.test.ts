@@ -382,6 +382,104 @@ describe("AccessibilityOverlay", () => {
     overlay.destroy();
   });
 
+  describe("a sibling leaving keeps DOM focus where it belongs", () => {
+    const button = (id: number, siblingIndex: number, focused = false) =>
+      node(id, {
+        siblingIndex,
+        role: SemanticRole.button,
+        label: `Button ${id}`,
+        traitFlags: SemanticTrait.Focusable,
+        stateFlags: focused ? SemanticState.Focused : SemanticState.None,
+      });
+
+    function build(parentId: number) {
+      const canvas = document.createElement("canvas");
+      document.body.appendChild(canvas);
+      const tree = new SemanticTreeModel();
+      const overlay = createOverlay(canvas);
+      const place = (n: ReturnType<typeof node>) => ({ ...n, parentId });
+      const group = node(9, { role: SemanticRole.group, label: "Group" });
+      tree.applyDiff(
+        diff({
+          added: [...(parentId === 9 ? [group] : []), ...[button(1, 0), button(2, 1), button(3, 2)].map(place)],
+          childrenUpdated: [...(parentId === 9 ? [children(-1, [9])] : []), children(parentId, [1, 2, 3])],
+        })
+      );
+      overlay.update(tree, identityMat, 1, defaultArtboardBounds);
+      const element = (id: number) => document.getElementById(semanticId(id))!;
+      const update = (partial: Parameters<typeof diff>[0]) => {
+        tree.applyDiff(diff(partial));
+        overlay.update(tree, identityMat, 1, defaultArtboardBounds);
+      };
+      const order = () => Array.from(element(3).parentElement!.children).map((el) => el.id);
+      return { element, update, order, place };
+    }
+
+    test.each([["roots", -1], ["a group", 9]])("a later sibling in %s isn't moved, so it keeps focus", (_name, parentId) => {
+      const { element, update, order } = build(parentId);
+      element(3).focus();
+
+      update({ removed: [1], childrenUpdated: [children(parentId, [2, 3])] });
+
+      expect(document.activeElement).toBe(element(3));
+      expect(order()).toEqual([semanticId(2), semanticId(3)]);
+    });
+
+    test("focus passes from the leaving element to the node the runtime focuses", () => {
+      const { element, update } = build(-1);
+      element(1).focus();
+
+      update({
+        removed: [1],
+        updatedSemantic: [button(3, 1, true)],
+        childrenUpdated: [children(-1, [2, 3])],
+      });
+
+      expect(document.activeElement).toBe(element(3));
+    });
+
+    test("a sibling that takes the leaving one's place lands in order", () => {
+      const { element, update, order, place } = build(-1);
+      element(3).focus();
+
+      update({
+        removed: [1],
+        added: [place(button(4, 1))],
+        childrenUpdated: [children(-1, [2, 4, 3])],
+      });
+
+      expect(order()).toEqual([2, 4, 3].map(semanticId));
+      expect(document.activeElement).toBe(element(3));
+    });
+
+    test("a sibling that moves under the one before it leaves the rest in place", () => {
+      const { element, update } = build(-1);
+      element(3).focus();
+
+      update({
+        moved: [{ ...button(2, 0), parentId: 1 }],
+        childrenUpdated: [children(-1, [1, 3]), children(1, [2])],
+      });
+
+      expect(element(2).parentElement).toBe(element(1));
+      expect(document.activeElement).toBe(element(3));
+    });
+
+    test("a text node's children stay ahead of its own text", () => {
+      const { element, update } = build(-1);
+
+      update({
+        added: [
+          node(5, { role: SemanticRole.text, label: "Text", siblingIndex: 3 }),
+          { ...button(6, 0), parentId: 5 },
+        ],
+        childrenUpdated: [children(-1, [1, 2, 3, 5]), children(5, [6])],
+      });
+
+      expect(Array.from(element(5).children).map((el) => el.id || el.tagName)).toEqual([semanticId(6), "SPAN"]);
+    });
+  });
+
   // TODO: revisit behavior in iOS safari and desktop
   test("list and listItem get explicit roles to survive list-style:none stripping in Safari", () => {
     const canvas = document.createElement("canvas");
