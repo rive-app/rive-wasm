@@ -51,6 +51,8 @@ interface CanvasTouchState {
   lockOwner: rc.StateMachineInstance | null;
   // Whether the browser has yet to answer that ask
   lockPending: boolean;
+  // Whether the ask's promise answers it, so pointerlockerror need not
+  lockPromised: boolean;
 }
 
 /**
@@ -249,6 +251,7 @@ export const registerTouchInteractions = ({
     secondaryPressTaken: false,
     lockOwner: null,
     lockPending: false,
+    lockPromised: false,
   };
   touchStateByCanvas.set(canvas, _touchState);
   const _activeTouches = _touchState.touches;
@@ -269,6 +272,9 @@ export const registerTouchInteractions = ({
   if (isPointerLocked()) {
     document.exitPointerLock();
   }
+
+  // Tells an ask's late answer from the ask that came after it.
+  let lockAsks = 0;
 
   const endPointerLock = () => {
     const owner = _touchState.lockOwner;
@@ -306,17 +312,35 @@ export const registerTouchInteractions = ({
     }
     _touchState.lockOwner = wanting;
     _touchState.lockPending = true;
-    // Older browsers return nothing and report a refusal as pointerlockerror.
-    Promise.resolve(lockCanvas.requestPointerLock()).catch(() => {
-      if (_touchState.lockOwner === wanting) {
-        endPointerLock();
-      }
-    });
+    const ask = ++lockAsks;
+    const pending = () => ask === lockAsks && _touchState.lockPending;
+    const request = (unadjustedMovement: boolean) => {
+      const answer = (
+        lockCanvas.requestPointerLock as (options?: {
+          unadjustedMovement: boolean;
+        }) => Promise<void> | void
+      ).call(lockCanvas, unadjustedMovement ? { unadjustedMovement } : undefined);
+      // Older browsers return nothing and report a refusal as pointerlockerror.
+      _touchState.lockPromised = !!answer;
+      return Promise.resolve(answer);
+    };
+    request(wanting.pointerLockUnadjusted())
+      // A browser that cannot give the mouse's own movement still locks.
+      .catch((refusal) =>
+        pending() && refusal?.name === "NotSupportedError"
+          ? request(false)
+          : Promise.reject(refusal),
+      )
+      .catch(() => {
+        if (pending()) {
+          endPointerLock();
+        }
+      });
   };
 
   // Another element's failed ask fires this on the document too.
   const pointerLockErrorCallback = () => {
-    if (_touchState.lockPending) {
+    if (_touchState.lockPending && !_touchState.lockPromised) {
       endPointerLock();
     }
   };

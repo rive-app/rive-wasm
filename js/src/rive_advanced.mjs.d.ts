@@ -1308,6 +1308,11 @@ export declare class StateMachineInstance {
    */
   pointerLockWanted(): number;
   /**
+   * Whether the lock wanted is better given the mouse's own movement, without the system's
+   * acceleration. A script's is; a drag's is not.
+   */
+  pointerLockUnadjusted(): boolean;
+  /**
    * Answers pointerLockWanted, or says the platform took the lock away.
    */
   pointerLockChanged(locked: boolean): void;

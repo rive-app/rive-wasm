@@ -1277,6 +1277,10 @@ EMSCRIPTEN_BINDINGS(RiveWASM)
                       auto state = self.pointerLockState();
                       return state.wanted ? state.pointerId : -1;
                   }))
+        .function("pointerLockUnadjusted",
+                  optional_override([](rive::StateMachineInstance& self) -> bool {
+                      return self.pointerLockState().unadjusted;
+                  }))
         .function("pointerLockChanged",
                   optional_override([](rive::StateMachineInstance& self, bool locked) {
                       self.pointerLockChanged(locked);

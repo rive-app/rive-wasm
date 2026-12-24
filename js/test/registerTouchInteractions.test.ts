@@ -121,6 +121,7 @@ const createCanvasAndRiveListeners = (options: ListenerOptions = {}) => {
         cancelScroll: jest.fn(),
         canLockPointer: jest.fn(),
         pointerLockWanted: jest.fn(() => -1),
+        pointerLockUnadjusted: jest.fn(() => false),
         pointerLockChanged: jest.fn(),
         pointerMoveRelative: jest.fn(),
         deviceScale: jest.fn(),
@@ -1245,6 +1246,60 @@ test("a state machine that wants the lock gets the canvas locked", (): void => {
   expect(mockStateMachines[0].pointerLockChanged).toBeCalledWith(true);
 });
 
+test("a lock that wants the mouse's own movement asks for it", (): void => {
+  createLockingCanvas();
+  wantLock();
+  (mockStateMachines[0].pointerLockUnadjusted as jest.Mock).mockReturnValue(
+    true,
+  );
+
+  canvas.dispatchEvent(new MouseEvent("mousemove"));
+  expect(requestPointerLock).toHaveBeenLastCalledWith({
+    unadjustedMovement: true,
+  });
+});
+
+test("a browser that refuses the mouse's own movement still locks", async (): Promise<void> => {
+  createLockingCanvas();
+  wantLock();
+  (mockStateMachines[0].pointerLockUnadjusted as jest.Mock).mockReturnValue(
+    true,
+  );
+  requestPointerLock.mockImplementationOnce(() =>
+    Promise.reject(new DOMException("no", "NotSupportedError")),
+  );
+
+  canvas.dispatchEvent(new MouseEvent("mousemove"));
+  // Its refusal comes as the event too, before or after the promise's.
+  document.dispatchEvent(new Event("pointerlockerror"));
+  await Promise.resolve();
+  await Promise.resolve();
+  document.dispatchEvent(new Event("pointerlockerror"));
+
+  expect(requestPointerLock).toHaveBeenCalledTimes(2);
+  expect(requestPointerLock).toHaveBeenLastCalledWith(undefined);
+  expect(mockStateMachines[0].pointerLockChanged).not.toBeCalledWith(false);
+});
+
+test("a refusal after cleanup asks for no other lock", async (): Promise<void> => {
+  createLockingCanvas();
+  wantLock();
+  (mockStateMachines[0].pointerLockUnadjusted as jest.Mock).mockReturnValue(
+    true,
+  );
+  requestPointerLock.mockImplementationOnce(() =>
+    Promise.reject(new DOMException("no", "NotSupportedError")),
+  );
+  canvas.dispatchEvent(new MouseEvent("mousemove"));
+
+  cleanupRiveListenersFunction?.();
+  cleanupRiveListenersFunction = null;
+  await Promise.resolve();
+  await Promise.resolve();
+
+  expect(requestPointerLock).toHaveBeenCalledTimes(1);
+});
+
 test("a locked mouse reports how far it went, not where it is", (): void => {
   createLockingCanvas();
   wantLock();
@@ -1350,9 +1405,27 @@ test("a lock the browser takes away is reported", (): void => {
   );
 });
 
-test("a refused lock is reported", (): void => {
+test("a refused lock is reported", async (): Promise<void> => {
   createLockingCanvas();
   wantLock();
+  requestPointerLock.mockImplementationOnce(() =>
+    Promise.reject(new DOMException("no", "NotAllowedError")),
+  );
+  canvas.dispatchEvent(new MouseEvent("mousemove"));
+  await Promise.resolve();
+  await Promise.resolve();
+  await Promise.resolve();
+
+  expect(requestPointerLock).toHaveBeenCalledTimes(1);
+  expect(mockStateMachines[0].pointerLockChanged).toBeCalledWith(false);
+});
+
+test("a browser with no promise reports a refused lock by its event", (): void => {
+  createLockingCanvas();
+  wantLock();
+  requestPointerLock.mockImplementationOnce(
+    () => undefined as unknown as Promise<void>,
+  );
   canvas.dispatchEvent(new MouseEvent("mousemove"));
 
   document.dispatchEvent(new Event("pointerlockerror"));
