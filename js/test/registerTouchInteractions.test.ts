@@ -1412,9 +1412,7 @@ test("a refused lock is reported", async (): Promise<void> => {
     Promise.reject(new DOMException("no", "NotAllowedError")),
   );
   canvas.dispatchEvent(new MouseEvent("mousemove"));
-  await Promise.resolve();
-  await Promise.resolve();
-  await Promise.resolve();
+  await new Promise((done) => setTimeout(done));
 
   expect(requestPointerLock).toHaveBeenCalledTimes(1);
   expect(mockStateMachines[0].pointerLockChanged).toBeCalledWith(false);
