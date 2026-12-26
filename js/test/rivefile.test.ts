@@ -1,3 +1,5 @@
+import v8 from "v8";
+import vm from "vm";
 import { RiveFile, EventType, RuntimeLoader } from '../src/rive';
 import { pingPongRiveFileBuffer, corruptRiveFileBuffer } from "./assets/bytes";
 
@@ -192,6 +194,31 @@ describe('RiveFile', () => {
         expect(onLoadErrorMock).toHaveBeenCalled();
         expect(onLoadMock).not.toHaveBeenCalled();
 
+    });
+
+    // The native loader outlives the file, so what it can still reach leaks.
+    test.each([
+        ['loads', pingPongRiveFileBuffer],
+        ['fails to load', corruptRiveFileBuffer],
+    ])('RiveFile releases the assetLoader callback when the file %s', async (_, buffer) => {
+        // A separate scope, so only the callback keeps the payload alive.
+        const loadThenCleanup = async () => {
+            const payload = {};
+            const file = new RiveFile({ buffer, assetLoader: () => !payload });
+            await file.init().catch(() => {});
+            file.cleanup();
+            return new (globalThis as any).WeakRef(payload);
+        };
+        const payload = await loadThenCleanup();
+
+        v8.setFlagsFromString('--expose-gc');
+        const gc = vm.runInNewContext('gc');
+        for (let i = 0; i < 10 && payload.deref(); i++) {
+            await new Promise((resolve) => setTimeout(resolve, 0));
+            gc();
+        }
+
+        expect(payload.deref()).toBeUndefined();
     });
 
 });
