@@ -315,7 +315,7 @@ do
             -- rive_pls_renderer already compiles these, so the c2d build,
             -- which links it, would define them twice.
             files({
-                RIVE_PLS_DIR .. '/src/deferred_cmd.cpp',
+                RIVE_PLS_DIR .. '/src/cmd/deferred_cmd.cpp',
                 RIVE_PLS_DIR .. '/src/gpu_resource.cpp',
                 RIVE_PLS_DIR .. '/src/ore/ore_binding_map.cpp',
                 RIVE_PLS_DIR .. '/src/ore/ore_bind_group_layout.cpp',
