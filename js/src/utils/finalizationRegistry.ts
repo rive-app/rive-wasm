@@ -166,6 +166,12 @@ class CustomFileAssetLoaderWrapper {
     }
     return this._assetLoaderCallback(assetWrapper, bytes);
   }
+
+  // The native loader is never deleted and keeps this wrapper reachable, so
+  // drop the callback once the import that calls it is over.
+  release() {
+    this._assetLoaderCallback = null;
+  }
 }
 
 /**
