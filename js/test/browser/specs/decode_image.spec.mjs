@@ -48,6 +48,37 @@ for (const [label, mode, pkg, onWorker] of builds) {
       expect(outcome.error).toMatch(/could not decode/);
     });
 
+    if (pkg === "webgl2") {
+      test("releases image URLs after successful and failed decodes", async ({
+        page,
+        errors,
+      }) => {
+        // Track just the decoder's PNG URLs on this test's page.
+        const urls = await page.evaluateHandle(() => {
+          const created = [];
+          const revoked = new Set();
+          const { createObjectURL, revokeObjectURL } = URL;
+          URL.createObjectURL = (blob) => {
+            const url = createObjectURL(blob);
+            if (blob.type === "image/png") created.push(url);
+            return url;
+          };
+          URL.revokeObjectURL = (url) => {
+            revoked.add(url);
+            revokeObjectURL(url);
+          };
+          return { created, revoked };
+        });
+        await allowErrors(page, errors, () => decodeOutcomes(page));
+        expect(await urls.evaluate(({ created }) => created.length)).toBe(2);
+        expect(
+          await urls.evaluate(({ created, revoked }) =>
+            created.filter((url) => !revoked.has(url)),
+          ),
+        ).toEqual([]);
+      });
+    }
+
     test("the runtime's decodeImage() reports the decode through onDecoded", async ({
       page,
       errors,

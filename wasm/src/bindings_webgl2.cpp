@@ -288,25 +288,37 @@ EM_JS(
         }
         var image = new Image();
         images.set(imageID, image);
-        image.src = URL.createObjectURL(blob);
+        var url = URL.createObjectURL(blob);
         image.onload = function()
         {
+            URL.revokeObjectURL(url);
             Module["_setWebImage"](renderImage, image.width, image.height);
         };
-        image.onerror = function() { Module["_riveWebImageUndecodable"](renderImage); };
+        image.onerror = function()
+        {
+            URL.revokeObjectURL(url);
+            Module["_riveWebImageUndecodable"](renderImage);
+        };
+        image.src = url;
     });
 
 #ifdef RIVE_WEBGL2_REPLAY_WORKER
 EM_JS(void, decode_page_copy, (uintptr_t renderImage, uint32_t imageID), {
     var blob = Module["imageBlobs"].get(imageID);
     var image = new Image();
-    image.src = URL.createObjectURL(blob);
+    var url = URL.createObjectURL(blob);
     image.onload = function()
     {
+        URL.revokeObjectURL(url);
         Module["images"].set(imageID, image);
         Module["_riveWebImagePageDecoded"](renderImage, image.width, image.height);
     };
-    image.onerror = function() { Module["_riveWebImageUndecodable"](renderImage); };
+    image.onerror = function()
+    {
+        URL.revokeObjectURL(url);
+        Module["_riveWebImageUndecodable"](renderImage);
+    };
+    image.src = url;
 });
 #endif
 
