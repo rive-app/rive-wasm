@@ -173,6 +173,38 @@ describe("AnimaScript on the web", () => {
     }
   }, 20000);
 
+  test("only the file holds its grant set once a load settles", async () => {
+    const scripting = (await rive.RuntimeLoader.awaitInstance()).riveScripting!;
+    const created = jest.spyOn(scripting, "createGrantSet");
+    const retained = jest.spyOn(scripting, "retainGrantSet");
+    const released = jest.spyOn(scripting, "releaseGrantSet");
+    const held = () =>
+      created.mock.calls.length +
+      retained.mock.calls.length -
+      released.mock.calls.length;
+    try {
+      const file = new rive.RiveFile({
+        buffer: fixture("basic.riv"),
+        runtimeExtensionGrants: ["acme.none"],
+      });
+      await file.init();
+      expect(created).toHaveBeenCalledTimes(1);
+      expect(held()).toBe(1);
+      file.cleanup();
+      expect(held()).toBe(0);
+
+      const malformed = new rive.RiveFile({
+        buffer: new ArrayBuffer(8),
+        runtimeExtensionGrants: ["acme.none"],
+      });
+      await malformed.init().catch(() => {});
+      expect(created).toHaveBeenCalledTimes(2);
+      expect(held()).toBe(0);
+    } finally {
+      jest.restoreAllMocks();
+    }
+  });
+
   test("a script trap is reported and the page keeps drawing", async () => {
     // A trapped advance asks for no more frames, so draw regardless.
     const { r, canvas } = await play({

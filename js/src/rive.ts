@@ -8,6 +8,8 @@ import {
   type RuntimeCallback,
   type ScriptFetchOptions,
   type CloudOptions,
+  type RiveFfiExtension,
+  type RiveRuntimeExtensionGrant,
   type ThreadsRefusal,
 } from "./runtimeLoader";
 import {
@@ -373,8 +375,21 @@ export {
   type RuntimeCallback,
   type ScriptFetchOptions,
   type CloudOptions,
+  type RiveFfiExtension,
+  type RiveRuntimeExtensionGrant,
   type ThreadsRefusal,
 };
+
+// A copy the caller cannot change after passing it.
+function copyRuntimeExtensionGrants(
+  grants: (string | RiveRuntimeExtensionGrant)[] | undefined,
+): (string | RiveRuntimeExtensionGrant)[] | undefined {
+  return grants?.map((grant) =>
+    typeof grant === "string"
+      ? grant
+      : { name: grant?.name, config: grant?.config },
+  );
+}
 
 // #endregion
 
@@ -1836,6 +1851,14 @@ export interface RiveParameters {
    */
   cloud?: CloudOptions;
   /**
+   * Names of registered Rive Runtime Extensions granted to this instance's
+   * file, as {@link RiveFileParameters.runtimeExtensionGrants}. Only applies
+   * when this instance loads its own file (`src` or `buffer`).
+   *
+   * @experimental
+   */
+  runtimeExtensionGrants?: (string | RiveRuntimeExtensionGrant)[];
+  /**
    * When to build semantic trees and the accessibility DOM overlay.
    *
    * @defaultValue {@link SemanticMode.Disabled}
@@ -2194,6 +2217,16 @@ export interface RiveFileParameters {
    */
   cloud?: CloudOptions;
   /**
+   * Registered Rive Runtime Extensions (see
+   * {@link RuntimeLoader.registerRuntimeExtension}) granted to this file's
+   * scripts: a name, or `{ name, config }` whose config string the extension
+   * reads during calls with `rt.grantConfig()`. Fixed at import; the grant is
+   * released with the file.
+   *
+   * @experimental
+   */
+  runtimeExtensionGrants?: (string | RiveRuntimeExtensionGrant)[];
+  /**
    * Called once the file loads. `event.data` is the file. The same as
    * subscribing to {@link EventType.Load}.
    */
@@ -2310,6 +2343,9 @@ export class RiveFile implements rc.FinalizableTarget {
   // The Rive Cloud namespace this file's scripts reach, if not the page's.
   private cloud?: CloudOptions;
 
+  // Names of runtime extensions granted to this file.
+  private runtimeExtensionGrants?: (string | RiveRuntimeExtensionGrant)[];
+
   // When true, emits performance.mark/measure entries during RiveFile load.
   private enablePerfMarks: boolean = false;
 
@@ -2374,6 +2410,9 @@ export class RiveFile implements rc.FinalizableTarget {
         : true;
     this.deferDecoding = !!params.deferDecoding;
     this.cloud = params.cloud && cloudOptions(params.cloud);
+    this.runtimeExtensionGrants = copyRuntimeExtensionGrants(
+      params.runtimeExtensionGrants,
+    );
     this.enablePerfMarks = !!params.enablePerfMarks;
     if (this.enablePerfMarks) RuntimeLoader.enablePerfMarks = true;
 
@@ -2442,6 +2481,12 @@ export class RiveFile implements rc.FinalizableTarget {
     }
     // Load the Rive file
     if (this.enablePerfMarks) performance.mark('rive:file-load:start');
+    let ffiGrantSetId = 0;
+    if (this.runtimeExtensionGrants && this.runtimeExtensionGrants.length > 0) {
+      ffiGrantSetId =
+        this.runtime.riveScripting?.createGrantSet(this.runtimeExtensionGrants) ??
+        0;
+    }
     try {
       this.file = await this.runtime.load(
         new Uint8Array(this.buffer),
@@ -2450,12 +2495,18 @@ export class RiveFile implements rc.FinalizableTarget {
         this.session,
         this.deferDecoding,
         RuntimeLoader.addFileCloud(this.runtime, this.cloud ?? null),
+        ffiGrantSetId,
       );
     } catch (error) {
       // The finalizer that would reclaim the session is only registered once
       // the import succeeds, so a failed load has to release it here.
       this.releaseSession();
       throw error;
+    } finally {
+      // The file holds its own reference.
+      if (ffiGrantSetId !== 0) {
+        this.runtime.riveScripting?.releaseGrantSet(ffiGrantSetId);
+      }
     }
     if (this.enablePerfMarks) {
       performance.mark('rive:file-load:end');
@@ -2682,6 +2733,7 @@ export class RiveFile implements rc.FinalizableTarget {
       enableRiveAssetCDN: this.enableRiveAssetCDN,
       deferDecoding: this.deferDecoding,
       cloud: this.cloud,
+      runtimeExtensionGrants: this.runtimeExtensionGrants,
       enablePerfMarks: this.enablePerfMarks,
       enableGPUCanvas: deferred,
       xr: deferred && this.xr,
@@ -2931,6 +2983,7 @@ export class Rive {
   // Forwarded to the file this instance imports itself.
   private deferDecoding = false;
   private cloud?: CloudOptions;
+  private runtimeExtensionGrants?: (string | RiveRuntimeExtensionGrant)[];
 
   private semanticsMode: SemanticMode = SemanticMode.Disabled;
 
@@ -3126,6 +3179,9 @@ export class Rive {
         : params.enableRiveAssetCDN;
     this.deferDecoding = !!params.deferDecoding;
     this.cloud = params.cloud && cloudOptions(params.cloud);
+    this.runtimeExtensionGrants = copyRuntimeExtensionGrants(
+      params.runtimeExtensionGrants,
+    );
     this.enablePerfMarks = !!params.enablePerfMarks;
     if (this.enablePerfMarks) RuntimeLoader.enablePerfMarks = true;
     this._focusOptions = params.focusOptions ?? this._focusOptions;
@@ -3691,6 +3747,7 @@ export class Rive {
           enableRiveAssetCDN: this.enableRiveAssetCDN,
           deferDecoding: this.deferDecoding,
           cloud: this.cloud,
+          runtimeExtensionGrants: this.runtimeExtensionGrants,
           assetLoader: this.assetLoader,
           enablePerfMarks: this.enablePerfMarks,
           // The instance owns this file, so its flag is the file's flag.

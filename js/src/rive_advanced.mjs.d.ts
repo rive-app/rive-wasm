@@ -58,6 +58,98 @@ export interface ScriptFetchConfig {
  * that help aid in setup, such as loading in a Rive file, creating the renderer, and
  * starting/finishing the render loop (requestAnimationFrame)
  */
+export interface RiveFfiResourceDescriptor {
+  name: string;
+  /**
+   * Called once for an object after the last handle to it is released, or
+   * when the VM holding it goes. A throw is logged with the extension and
+   * resource names and goes no further.
+   */
+  destroy?: (obj: unknown) => void;
+}
+
+/**
+ * Passed last to an async extension function: `signal` aborts (and
+ * `isCancelled()` turns true) once the script stops waiting for the call or
+ * its VM or worker lane goes. A cancelled call's result is dropped.
+ */
+export interface RiveFfiCallContext {
+  signal: AbortSignal | null;
+  isCancelled(): boolean;
+}
+
+export interface RiveFfiExtension {
+  name: string;
+  abiVersion?: number;
+  resources?: RiveFfiResourceDescriptor[];
+  mainFields?: Iterable<string>;
+  laneFields?: Iterable<string>;
+  laneAsyncFields?: Iterable<string>;
+  createMainImports?: (rt: Record<string, unknown>) => Record<string, Function>;
+  createLaneImports?: (rt: Record<string, unknown>) => Record<string, Function>;
+  /**
+   * Runs an async lane function by field on the page thread, for a worker
+   * lane on a pool thread: `args` are the decoded arguments, `ctx` last.
+   * Generated bindings provide it.
+   */
+  callAsync?: (
+    field: string,
+    args: unknown[],
+    ctx: RiveFfiCallContext,
+  ) => unknown;
+  /** Encodes an async lane function's result for the worker. Generated. */
+  encodeAsync?: (
+    field: string,
+    value: unknown,
+  ) => { status: number; bytes?: Uint8Array };
+  /**
+   * The ES module that makes this extension on pool threads, which each run
+   * their own copy of the runtime: `(await import(moduleUrl))[exportName]`,
+   * called with `moduleArgs` when a function, must give an extension of the
+   * same name. Without it, jobs and worker lanes on pool threads of the
+   * threaded build do not link the extension (`has()` answers false there,
+   * and a warning says why). With it, synchronous lane functions run on the
+   * pool thread, and a worker lane's async functions decode their arguments
+   * there and run on the page thread through {@link callAsync}, as
+   * natively on the VM's thread. A relative URL resolves against the page.
+   */
+  moduleUrl?: string;
+  /** The export of {@link moduleUrl} to use; defaults to `default`. */
+  exportName?: string;
+  /** JSON-cloneable arguments for the {@link moduleUrl} factory. */
+  moduleArgs?: unknown[];
+}
+
+/** A grant with the config string the extension reads with `rt.grantConfig()`. */
+export interface RiveRuntimeExtensionGrant {
+  name: string;
+  config?: string;
+}
+
+export interface RiveScriptingRunner {
+  parallelParts?: number | null;
+  /**
+   * Registers a JS FFI extension. Returns false for an invalid extension, a
+   * name already registered, or once the first script VM started:
+   * registration closes then (and logs why), so every file sees the same
+   * extensions. Register before loading a file with scripts.
+   */
+  registerRuntimeExtension(ext: RiveFfiExtension): boolean;
+  /**
+   * @internal Creates the grant set behind a file's `runtimeExtensionGrants`,
+   * holding one reference for the caller. The file retains its own when it
+   * imports, and each script VM holds the set while it lives, so releasing
+   * the caller's reference after import is safe. 0 grants nothing.
+   */
+  createGrantSet(grants: Iterable<string | RiveRuntimeExtensionGrant>): number;
+  /** @internal Adds a reference to a grant set. */
+  retainGrantSet(id: number): void;
+  /** @internal Drops a reference; the set goes with its last. */
+  releaseGrantSet(id: number): void;
+  /** @internal @deprecated Use {@link releaseGrantSet}. */
+  destroyGrantSet(id: number): void;
+}
+
 export interface RiveCanvas {
   Alignment: AlignmentFactory;
   CanvasRenderer: typeof CanvasRenderer;
@@ -168,6 +260,8 @@ export interface RiveCanvas {
     refused: string | null;
   };
 
+  riveScripting?: RiveScriptingRunner;
+
   /**
    * Loads a Rive file for the runtime and returns a Rive-specific File class
    *
@@ -179,6 +273,9 @@ export interface RiveCanvas {
    * @param deferDecoding - Decode animations, artboards (other than the default
    * one) and file level view model instances the first time they're used instead of at import.
    * False by default.
+   * @param cloudEndpoint - Optional per-file Rive Cloud endpoint id.
+   * @param ffiGrantSetId - Internal grant set id backing the file's
+   * `runtimeExtensionGrants` (0 grants nothing).
    * @returns A Promise for a Rive File class
    */
   load(
@@ -188,6 +285,7 @@ export interface RiveCanvas {
     session?: DeferredSession | null,
     deferDecoding?: boolean,
     cloudEndpoint?: number,
+    ffiGrantSetId?: number,
   ): Promise<File>;
 
   /**

@@ -1407,7 +1407,8 @@ Module["onRuntimeInitialized"] = function () {
     enableRiveAssetCDN = true,
     session = null,
     deferDecoding = false,
-    cloudEndpoint = 0
+    cloudEndpoint = 0,
+    ffiGrants = 0
   ) {
     const loader = new Module["FallbackFileAssetLoader"]();
     if (fileAssetLoader !== undefined) {
@@ -1431,7 +1432,8 @@ Module["onRuntimeInitialized"] = function () {
         loader,
         session ?? null,
         !!deferDecoding,
-        cloudEndpoint >>> 0
+        cloudEndpoint >>> 0,
+        ffiGrants >>> 0
       );
       // Script modules compile while the assets load; the prepare that
       // startFileScripts awaits joins this one.

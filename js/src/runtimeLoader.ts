@@ -10,6 +10,20 @@ declare const RIVE_NEEDS_WEBGPU: boolean | undefined;
  * once it has loaded.
  */
 export type RuntimeCallback = (rive: rc.RiveCanvas) => void;
+/**
+ * A Rive Runtime Extension for the web runtime, as passed to
+ * {@link RuntimeLoader.registerRuntimeExtension}.
+ *
+ * @experimental
+ */
+export type RiveFfiExtension = rc.RiveFfiExtension;
+/**
+ * A grant of a registered Rive Runtime Extension to a file, as listed in
+ * {@link RiveFileParameters.runtimeExtensionGrants}.
+ *
+ * @experimental
+ */
+export type RiveRuntimeExtensionGrant = rc.RiveRuntimeExtensionGrant;
 
 // A module with a shared memory, an atomic load and a SIMD constant.
 const threadsProbe = new Uint8Array([
@@ -246,6 +260,9 @@ export class RuntimeLoader {
   // Where scripts' rive/cloud calls go, or null while they are off.
   private static cloud: CloudOptions | null = null;
   private static warnedNoCloud = false;
+  // JS FFI extensions registered before the WASM runtime finished loading.
+  private static pendingFfiExtensions: rc.RiveFfiExtension[] = [];
+  private static pendingFfiExtensionNames = new Set<string>();
 
   // Error callbacks enqueued from .getInstance()
   private static errorCallbackQueue: ((error: Error) => void)[] = [];
@@ -315,6 +332,7 @@ export class RuntimeLoader {
     }
     RuntimeLoader.runtime = rive;
     RuntimeLoader.applyParallelParts();
+    RuntimeLoader.applyFfiExtensions();
     RuntimeLoader.applySystemLanguages();
     if (
       !RuntimeLoader.listeningForLanguageChange &&
@@ -651,14 +669,101 @@ export class RuntimeLoader {
   }
 
   private static applyParallelParts(): void {
-    const scripting = (
-      RuntimeLoader.runtime as unknown as
-        | { riveScripting?: { parallelParts?: number | null } }
-        | undefined
-    )?.riveScripting;
+    const scripting = RuntimeLoader.runtime?.riveScripting;
     if (scripting) {
       scripting.parallelParts = RuntimeLoader.parallelParts;
     }
+  }
+
+  /**
+   * Mirrors `rive_script_runner.mjs`'s `registerExtension` descriptor checks
+   * so pre-load queueing and post-load registration accept/reject identically.
+   */
+  private static isValidFfiExtension(ext: rc.RiveFfiExtension): boolean {
+    if (!ext || typeof ext !== "object") {
+      return false;
+    }
+    const raw = ext as unknown as Record<string, unknown>;
+    if (typeof raw["name"] !== "string" || raw["name"].length === 0) {
+      return false;
+    }
+    if (raw["abiVersion"] !== undefined && raw["abiVersion"] !== 1) {
+      return false;
+    }
+    for (const key of [
+      "createMainImports",
+      "createLaneImports",
+      "callAsync",
+      "encodeAsync",
+    ]) {
+      if (raw[key] !== undefined && typeof raw[key] !== "function") {
+        return false;
+      }
+    }
+    if (raw["resources"] !== undefined && !Array.isArray(raw["resources"])) {
+      return false;
+    }
+    for (const key of ["moduleUrl", "exportName"]) {
+      if (raw[key] !== undefined && typeof raw[key] !== "string") {
+        return false;
+      }
+    }
+    if (raw["moduleArgs"] !== undefined && !Array.isArray(raw["moduleArgs"])) {
+      return false;
+    }
+    return true;
+  }
+
+  /**
+   * Registers a Rive Runtime Extension (JS FFI extension) with the web runtime.
+   *
+   * Before the WASM runtime loads, the extension is queued and registered as
+   * the script runner starts, ahead of any file.
+   *
+   * Registration closes when the first script VM starts (the first file with
+   * scripts loads): from then on this returns false and logs why, so every
+   * file sees the same extensions, as natively. Register all extensions
+   * before loading files with scripts.
+   *
+   * On the threaded build, jobs and worker lanes run on pool threads, each
+   * with its own copy of the runtime: give the extension a `moduleUrl` that
+   * makes it there, or their synchronous calls to it are not linked.
+   *
+   * Files reach a registered extension only when granted, per file, with
+   * {@link RiveFileParameters.runtimeExtensionGrants} (or
+   * {@link RiveParameters.runtimeExtensionGrants}).
+   *
+   * @param ext - The extension to register.
+   * @returns `false` if the extension is invalid, an extension with the same
+   *   name is already registered or queued, or registration has closed.
+   * @experimental
+   */
+  public static registerRuntimeExtension(ext: rc.RiveFfiExtension): boolean {
+    if (!RuntimeLoader.isValidFfiExtension(ext)) {
+      return false;
+    }
+    const scripting = RuntimeLoader.runtime?.riveScripting;
+    if (scripting) {
+      return scripting.registerRuntimeExtension(ext);
+    }
+    if (RuntimeLoader.pendingFfiExtensionNames.has(ext.name)) {
+      return false;
+    }
+    RuntimeLoader.pendingFfiExtensionNames.add(ext.name);
+    RuntimeLoader.pendingFfiExtensions.push(ext);
+    return true;
+  }
+
+  private static applyFfiExtensions(): void {
+    const scripting = RuntimeLoader.runtime?.riveScripting;
+    if (!scripting || RuntimeLoader.pendingFfiExtensions.length === 0) {
+      return;
+    }
+    for (const ext of RuntimeLoader.pendingFfiExtensions) {
+      scripting.registerRuntimeExtension(ext);
+    }
+    RuntimeLoader.pendingFfiExtensions = [];
+    RuntimeLoader.pendingFfiExtensionNames.clear();
   }
 
   /**

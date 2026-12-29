@@ -463,11 +463,13 @@ public:
 // import (FileImportOptions::deferDecoding).
 // cloudEndpoint is an endpoint the file takes over (addScriptCloud), or 0
 // for the page's.
+// ffiGrants is a grant set id from riveScripting.createGrantSet, or 0 for none.
 rive::File* load(emscripten::val byteArray,
                  rive::FileAssetLoader* fileAssetLoader,
                  emscripten::val session,
                  bool deferDecoding,
-                 uint32_t cloudEndpoint)
+                 uint32_t cloudEndpoint,
+                 uint32_t ffiGrants)
 {
     std::vector<unsigned char> rv;
 
@@ -484,6 +486,7 @@ rive::File* load(emscripten::val byteArray,
     rive::FileImportOptions options;
     options.deferDecoding = deferDecoding;
     options.cloudEndpoint = cloudEndpoint;
+    options.ffiGrants = ffiGrants;
     auto file = rive::File::import(rv,
                                    jsSessionFactory(session),
                                    nullptr,

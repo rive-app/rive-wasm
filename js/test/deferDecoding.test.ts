@@ -222,6 +222,8 @@ test("RiveFile hands deferDecoding to the runtime's load", async () => {
     false,
     // No file Rive Cloud endpoint of its own.
     0,
+    // No runtime extension grants.
+    0,
   );
 
   const deferred = await loadRiveFile({
@@ -236,6 +238,8 @@ test("RiveFile hands deferDecoding to the runtime's load", async () => {
     true,
     // No file Rive Cloud endpoint of its own.
     0,
+    // No runtime extension grants.
+    0,
   );
 
   // A re-import (another instance's mode) keeps the file's flag.
@@ -247,6 +251,8 @@ test("RiveFile hands deferDecoding to the runtime's load", async () => {
     null,
     true,
     // No file Rive Cloud endpoint of its own.
+    0,
+    // No runtime extension grants.
     0,
   );
 
@@ -271,6 +277,8 @@ test("Rive forwards deferDecoding to the file it imports", async () => {
     true,
     // No file Rive Cloud endpoint of its own.
     0,
+    // No runtime extension grants.
+    0,
   );
 
   // Reloading keeps the constructor's flag.
@@ -285,6 +293,8 @@ test("Rive forwards deferDecoding to the file it imports", async () => {
     null,
     true,
     // No file Rive Cloud endpoint of its own.
+    0,
+    // No runtime extension grants.
     0,
   );
   r.cleanup();
