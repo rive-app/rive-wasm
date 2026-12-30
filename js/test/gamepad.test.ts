@@ -207,6 +207,26 @@ test("a button held when the pad is first seen fires its press", async () => {
   expect(batches[0][1]).toMatchObject({ kind: 0, index: 0, value: 1 });
 });
 
+test.each([
+  ["Pro Controller Extended Gamepad", [1, 0, 3, 2]],
+  ["Joy-Con (L/R) Extended Gamepad", [1, 0, 3, 2]],
+  ["Pro Controller (STANDARD GAMEPAD Vendor: 057e Product: 2009)", [0, 1, 2, 3]],
+  ["Xbox Wireless Controller Extended Gamepad", [0, 1, 2, 3]],
+])("sends the face buttons of %s by position", async (id, positions) => {
+  const { r, batches } = await startRive();
+  const pad = makePad(0, id);
+  plugIn(pad);
+  frame(r);
+
+  for (let button = 0; button < 4; button++) {
+    setButton(pad, button, 1);
+    frame(r);
+    expect(batches[button + 1]).toEqual([
+      { type: "update", deviceId: expect.any(Number), kind: 0, index: positions[button], value: 1 },
+    ]);
+  }
+});
+
 test("mirrors triggers onto axes 4 and 5", async () => {
   const { r, batches } = await startRive();
 

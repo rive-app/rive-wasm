@@ -12,6 +12,11 @@ const STANDARD_BUTTON_COUNT = 17;
 const STANDARD_STICK_AXIS_COUNT = 4;
 const LEFT_TRIGGER_BUTTON = 6;
 const RIGHT_TRIGGER_BUTTON = 7;
+// WebKit orders these pads' face buttons by printed letter, not by position.
+const WEBKIT_NINTENDO_PAD_IDS = [
+  "Pro Controller Extended Gamepad",
+  "Joy-Con (L/R) Extended Gamepad",
+];
 // Consecutive rejected batches before giving up on a state machine.
 const MAX_SUBMIT_FAILURES = 3;
 
@@ -75,6 +80,10 @@ function toPadState(deviceId: number, pad: Gamepad): PadState {
     };
   }
   const buttons = readButtons(pad, STANDARD_BUTTON_COUNT);
+  if (WEBKIT_NINTENDO_PAD_IDS.includes(pad.id)) {
+    const [a, b, x, y] = buttons;
+    buttons.splice(0, 4, b, a, y, x);
+  }
   const axes: number[] = [];
   for (let i = 0; i < STANDARD_STICK_AXIS_COUNT; i++) {
     axes.push(pad.axes[i] ?? 0);
