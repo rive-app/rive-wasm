@@ -730,6 +730,71 @@ test("@rive-app/webgpu draws GPU Canvas on the page unless the page turns the wo
   await expectGPUCanvasDrawn(page, page.locator("canvas").last());
 });
 
+const countTextures = () => {
+  self.made = self.live = 0;
+  const { createTexture } = GPUDevice.prototype;
+  GPUDevice.prototype.createTexture = function (desc) {
+    const texture = createTexture.call(this, desc);
+    if (texture.sampleCount === 4 && texture.width === 64) {
+      self.made++;
+      self.live++;
+      const { destroy } = texture;
+      texture.destroy = () => {
+        self.live--;
+        destroy.call(texture);
+      };
+    }
+    return texture;
+  };
+};
+
+// Destroying one before its frame is submitted logs an error, which fails the test.
+for (const onWorker of [false, true]) {
+  test(`textures a script releases are destroyed ${onWorker ? "on the replay worker" : "on the page"}`, async ({
+    page,
+    origin,
+  }) => {
+    await openHarness(page, origin, "isolated", "webgpu");
+    await requireWebGPU(page);
+    const play = (src) =>
+      page.evaluate(async (src) => {
+        const state = await window.createRive({
+          src,
+          autoplay: true,
+          enableGPUCanvas: true,
+        });
+        while (state.advances < 5) await window.frames(1);
+        window.state = state;
+        return state.r.renderer?.replaysOnWorker?.() === true;
+      }, src);
+    await page.evaluate(
+      (on) => rive.RuntimeLoader.setReplayWorker(on),
+      onWorker,
+    );
+    // Starts the workers, for the count to go in.
+    expect(await play("assets/gpu_canvas_static/gpu_canvas_static.riv")).toBe(
+      onWorker,
+    );
+    const realms = onWorker ? page.workers() : [page];
+    for (const realm of realms) await realm.evaluate(countTextures);
+    const count = async () => {
+      const each = await Promise.all(
+        realms.map((realm) => realm.evaluate(() => [self.made, self.live])),
+      );
+      return each.reduce(([made, live], [m, l]) => [made + m, live + l]);
+    };
+
+    await play("scripting/gpu_textures.riv");
+    await expect.poll(count).toEqual([20, 0]);
+    await expectPixel(page, page.locator("canvas").last(), 4, 4, ORANGE);
+
+    await play("scripting/gpu_textures.riv");
+    await page.evaluate(() => window.state.r.cleanup());
+    await expect.poll(async () => (await count())[1]).toBe(0);
+    expect((await count())[0]).toBeGreaterThan(20);
+  });
+}
+
 test.describe("isolated page, GPU Canvas", () => {
   test.beforeEach(async ({ page, origin }) => {
     await openHarness(page, origin, "isolated", "webgpu");

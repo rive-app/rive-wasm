@@ -980,6 +980,13 @@ public:
             wgpu::CommandBuffer commands = m_encoder.Finish();
             m_queue.Submit(1, &commands);
             m_encoder = nullptr;
+#if defined(RIVE_CANVAS) && defined(RIVE_ORE)
+            // Not left to the next Ore frame, which may never come.
+            if (ore::Context* ore = m_renderContext->existingOre())
+            {
+                ore->earlierFramesSubmitted();
+            }
+#endif
         }
         m_flushesInEncoder = 0;
         m_oreFramesInEncoder = 0;
